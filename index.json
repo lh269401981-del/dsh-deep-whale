@@ -5,8 +5,8 @@
     "zh": "深鲸"
   },
   "description": {
-    "en": "A desktop theme in dark and light. A blue whale responds to typing and session status. Preview it, tune colors or disable motion in Settings → General → Deep Whale. Artwork is bundled; message text stays private.",
-    "zh": "深浅双色桌面主题。蓝鲸随输入和回复状态下潜、伴游、浮出水面。在「设置 → 通用设置 → 深鲸」试演、调色或关闭动效。素材内置，不读取聊天正文。"
+    "en": "A dark and light desktop theme. One giant whale slowly cruises and wags its tail behind the original chat area; tapping blank water ripples, sending speeds it up, and long messages fade it. Preview, tune colors or strength, or choose gentle or still motion in Settings → General → Deep Whale, with waterline and restore kept. Desktop only; never reads chat text and makes no network requests.",
+    "zh": "深浅双色桌面主题。原聊天区背后只有一头巨鲸持续缓游、摆尾；点空白水域泛水纹，发送时加速，长文变淡。在「设置 → 通用设置 → 深鲸」试演、调色、调浓度，或选轻柔、静止，保留水线与恢复原外观。仅桌面端，不读取聊天正文，不联网。"
   },
   "plugins": [
     {
@@ -16,14 +16,26 @@
         "zh": "深鲸"
       },
       "description": {
-        "en": "A desktop theme in dark and light. A blue whale responds to typing and session status. Preview it, tune colors or disable motion in Settings → General → Deep Whale. Artwork is bundled; message text stays private.",
-        "zh": "深浅双色桌面主题。蓝鲸随输入和回复状态下潜、伴游、浮出水面。在「设置 → 通用设置 → 深鲸」试演、调色或关闭动效。素材内置，不读取聊天正文。"
+        "en": "A dark and light desktop theme. One giant whale slowly cruises and wags its tail behind the original chat area; tapping blank water ripples, sending speeds it up, and long messages fade it. Preview, tune colors or strength, or choose gentle or still motion in Settings → General → Deep Whale, with waterline and restore kept. Desktop only; never reads chat text and makes no network requests.",
+        "zh": "深浅双色桌面主题。原聊天区背后只有一头巨鲸持续缓游、摆尾；点空白水域泛水纹，发送时加速，长文变淡。在「设置 → 通用设置 → 深鲸」试演、调色、调浓度，或选轻柔、静止，保留水线与恢复原外观。仅桌面端，不读取聊天正文，不联网。"
       },
       "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNiIgaGVpZ2h0PSIzNiIgdmlld0JveD0iMCAwIDM2IDM2Ij4KICA8cGF0aCBkPSJNNC41IDIxLjZjMi4zLTYuNCA5LjItMTAuMSAxNS44LTggMi44LjkgNS4xIDIuOCA2LjQgNS40IDEuNC0uNSAyLjgtMS42IDMuOC0zLjEuOCAzLjItLjMgNi4zLTIuOCA4LjUtMy4xIDIuOC04LjMgMy42LTEzLjEgMi4yLTMuNy0xLjEtNy4xLTMtMTAuMS01eiIgZmlsbD0iIzI1NjNFQiIvPgogIDxwYXRoIGQ9Ik0xMS44IDI0LjZjNC4xIDEuNSA4LjYgMS40IDEyLjQtLjMiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzkzQzVGRCIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgogIDxjaXJjbGUgY3g9IjEzLjIiIGN5PSIxOS44IiByPSIxIiBmaWxsPSIjRUZGNkZGIi8+CiAgPHBhdGggZD0iTTE3LjggMTEuNmMuMS0yIC45LTMuNSAyLjQtNC43TTE3LjggMTEuNmMtMS4xLTEuNS0yLjUtMi4zLTQuMi0yLjUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzYwQTVGQSIgc3Ryb2tlLXdpZHRoPSIxLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K",
       "repository": {
         "url": "https://github.com/lh269401981-del/dsh-deep-whale"
       },
       "versions": [
+        {
+          "version": "1.2.0",
+          "publishTimestamp": 1798414916,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lh269401981-del/dsh-deep-whale",
+            "commit": "23f07ca2e257ae0f169ad72df1ad1dcc25e41b03"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.5 || ^0.4.0-rc.1"
+          }
+        },
         {
           "version": "1.1.0",
           "publishTimestamp": 1798367139,
