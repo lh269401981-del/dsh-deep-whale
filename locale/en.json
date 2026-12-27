@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Deep Whale",
-    "description": "A desktop theme in dark and light. A blue whale responds to typing and session status. Preview it, tune colors or disable motion in Settings → General → Deep Whale. Artwork is bundled; message text stays private."
+    "description": "A dark and light desktop theme. One giant whale slowly cruises and wags its tail behind the original chat area; tapping blank water ripples, sending speeds it up, and long messages fade it. Preview, tune colors or strength, or choose gentle or still motion in Settings → General → Deep Whale, with waterline and restore kept. Desktop only; never reads chat text and makes no network requests."
   }
 }

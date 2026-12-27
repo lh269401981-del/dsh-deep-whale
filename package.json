@@ -1,7 +1,7 @@
 {
   "name": "@lihao/dsh-deep-whale",
-  "version": "1.1.0",
-  "description": "A light and dark desktop theme for DeepSeek Harness with a blue whale that responds to typing and session activity. Includes adjustable colors and reduced motion.",
+  "version": "1.2.0",
+  "description": "A light and dark desktop theme for DeepSeek Harness with one giant blue whale that slowly cruises and wags its tail behind the original chat area. Blank-water taps ripple, sending speeds it up, and long messages soften it. Includes color and strength tuning, gentle or still motion, rehearsal, restore, and waterline; desktop only, never reads chat text, and makes no network requests.",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -20,7 +20,7 @@
   },
   "type": "module",
   "engines": {
-    "dsh": "^0.3.0-rc.5"
+    "dsh": "^0.3.0-rc.5 || ^0.4.0-rc.1"
   },
   "exports": {
     ".": "./index.js",
