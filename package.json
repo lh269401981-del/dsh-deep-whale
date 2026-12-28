@@ -1,7 +1,7 @@
 {
   "name": "@lihao/dsh-deep-whale",
-  "version": "1.2.1",
-  "description": "A light and dark desktop theme for DeepSeek Harness with one giant blue whale that slowly cruises and wags its tail behind the original chat area. Blank-water taps ripple, sending speeds it up, and long messages soften it. Includes color and strength tuning, gentle or still motion, rehearsal, restore, and waterline; desktop only, never reads chat text, and makes no network requests.",
+  "version": "1.3.0",
+  "description": "A light and dark desktop theme for DeepSeek Harness with a light blue, draggable floating orb: click it to adjust the theme. One giant whale slowly cruises and wags its tail behind the original chat area; tapping blank water ripples, sending speeds it up, and long messages fade it. Choose gentle or still motion, restore the original look, and keep settings on this device. Desktop only, never reads chat text, and makes no network requests.",
   "keywords": [
     "dsh",
     "dsh-plugin",
