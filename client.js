@@ -6,7 +6,9 @@ window.__ModuleLoader__.load({
     // DSH 0.3.0-rc.5 desktop preload marks <html data-platform="...">;
     // the official client-shortcuts detectEnvironment maps that mark to desktop runtime.
     // If the mark is not readable yet, fall back to a mainstream desktop user agent
-    // after filtering mobile, tablet and Harmony clients. Never gate on viewport size.
+    // after filtering mobile and tablet clients. HarmonyOS/OpenHarmony PC browsers
+    // are admitted only when their user agent also carries an explicit PC/Desktop
+    // device token. Never gate on viewport size.
     function isDesktopClientEnvironment(environment) {
       try {
         const doc = environment && environment.document;
@@ -19,13 +21,16 @@ window.__ModuleLoader__.load({
         const nav = environment && environment.navigator;
         if (!nav) return desktop;
         const userAgent = typeof nav.userAgent === 'string' ? nav.userAgent : '';
-        if (/Android|iPhone|iPad|iPod|Mobile|Tablet|Phone|Harmony|OpenHarmony|ArkWeb|Windows Phone|IEMobile|Opera Mini|BlackBerry|webOS|Silk|Kindle|PlayBook/i.test(userAgent)) {
+        if (/Android|iPhone|iPad|iPod|Mobile|Tablet|Phone|Windows Phone|IEMobile|Opera Mini|BlackBerry|webOS|Silk|Kindle|PlayBook/i.test(userAgent)) {
           return false;
         }
         if (nav.userAgentData && nav.userAgentData.mobile === true) return false;
         const navPlatform = typeof nav.platform === 'string' ? nav.platform : '';
         const touchPoints = typeof nav.maxTouchPoints === 'number' ? nav.maxTouchPoints : 0;
         if (navPlatform === 'MacIntel' && touchPoints > 1) return false;
+        if (/\b(?:HarmonyOS|OpenHarmony|OHOS|ArkWeb)\b/i.test(userAgent)) {
+          return /\b(?:PC|Desktop)\b/i.test(userAgent);
+        }
         return desktop || /\b(?:Windows NT|Macintosh|Mac OS X|CrOS|X11|Linux)\b/i.test(userAgent);
       } catch (error) {
         return false;
@@ -2103,7 +2108,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline } =
           h('canvas', {
             ref: canvasRef,
             className: 'lh-dw-swimmer',
-            'data-build': '1.2.0-gentle-r2',
+            'data-build': '1.2.1-gentle-r2',
             'aria-hidden': 'true',
             style: {
               position: 'absolute',
@@ -4049,7 +4054,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline } =
               ctx.slots.register(
                 {
                   name: 'conversation.input.overlay',
-                  id: 'lihao-deep-whale-tide-1.2.0-gentle-r2',
+                  id: 'lihao-deep-whale-tide-1.2.1-gentle-r2',
                 },
                 Tide,
               ),
