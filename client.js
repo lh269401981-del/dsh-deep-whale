@@ -880,10 +880,12 @@ const createSwimmer = /* Deep-sea H5 giant whale swimmer. Native Canvas2D, no de
     return api;
   };
 })();
-const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, drawPod, orbPrefs, loadOrb, saveOrb, orbBox, offsetOrb, orbPanelBox, orbGesture, ORB_CANVAS_PX, ORB_FPS, ORB_FRAME_MS, ORB_CALM_RATE, ORB_CLIP_RADIUS, ORB_DOCK_IDLE_MS, ORB_TUCK_PERCENT, orbComfort, snapOrb, orbDockEdge, orbMotion, orbPlayback, drawOrbFrame, startOrbLoop, makeOrb } = (() => {
+const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, drawPod, orbMessages, orbPrefs, loadOrb, saveOrb, orbBox, offsetOrb, displayOrb, orbPanelBox, orbGesture, ORB_CANVAS_PX, ORB_FPS, ORB_FRAME_MS, ORB_CALM_RATE, ORB_CLIP_RADIUS, ORB_DOCK_IDLE_MS, ORB_TUCK_PERCENT, orbComfort, snapOrb, orbDockEdge, orbMotion, orbPlayback, drawOrbFrame, startOrbLoop, makeOrb } = (() => {
   const core = (() => {
     const STORAGE_KEY = '@lihao/dsh-deep-whale:v1';
     const COMFORT_KEY = '@lihao/dsh-deep-whale:comfort:v1';
+    const SCENE_KEY = '@lihao/dsh-deep-whale:scene:v1';
+    const SCENES = ['auto', 'waterline', 'classic'];
     const COMFORT_KEYS = ['focus', 'orbVisible', 'dock'];
     const COMFORT_DEFAULTS = { focus: false, orbVisible: true, dock: true };
     const DARK_ID = 'lihao-whale-dark';
@@ -1354,6 +1356,11 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     function createWhale(ctx, storage) {
       const loaded = readStoredState(storage);
       const comfortState = readStoredComfort(storage);
+      let scene = 'auto';
+      try {
+        const value = storage?.getItem(SCENE_KEY);
+        if (SCENES.includes(value)) scene = value;
+      } catch { /* Storage can be disabled. */ }
       const optionState = {
         dark: cloneOptions(loaded.options.dark),
         light: cloneOptions(loaded.options.light),
@@ -1419,6 +1426,78 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             // A failing subscriber must not break theme operations.
           }
         }
+      }
+
+      function setScene(value) {
+        if (disposed || !SCENES.includes(value)) return { ok: false, saved: false };
+        const changed = scene !== value;
+        scene = value;
+        let saved = false;
+        try {
+          if (storage) {
+            storage.setItem(SCENE_KEY, value);
+            saved = true;
+          }
+        } catch { /* Keep the in-memory choice and allow a retry. */ }
+        if (changed) notify();
+        return { ok: true, saved };
+      }
+
+      // Tokens never enter snapshots or keep their owners alive.
+      let paneIds = new WeakMap();
+      let nextPaneId = 1;
+      const paneValues = new Map();
+      const paneListeners = new Set();
+      let paneSnapshot = Object.freeze([]);
+      const page = typeof document === 'undefined' ? null : document;
+
+      function subscribePanes(listener) {
+        if (disposed || typeof listener !== 'function') return () => {};
+        paneListeners.add(listener);
+        return () => paneListeners.delete(listener);
+      }
+
+      function publishPanes() {
+        paneSnapshot = Object.freeze([...paneValues.values()]);
+        for (const listener of [...paneListeners]) {
+          if (!paneListeners.has(listener)) continue;
+          try { listener(); } catch { /* Isolate failing subscribers. */ }
+        }
+      }
+
+      function clearPanes() {
+        if (!paneValues.size) return;
+        paneIds = new WeakMap();
+        paneValues.clear();
+        publishPanes();
+      }
+
+      function onVisibility() {
+        if (page?.hidden) clearPanes();
+      }
+
+      function reportPane(token, report) {
+        if (disposed || !token || typeof token !== 'object') return;
+        const id = paneIds.get(token);
+        const { run, reading, box } = report ?? {};
+        const { left, right, top, bottom } = box ?? {};
+        if (!activeMode || page?.hidden || !['idle', 'running', 'pause', 'unknown'].includes(run)
+            || typeof reading !== 'boolean' || ![left, right, top, bottom].every(Number.isFinite)
+            || right <= left || bottom <= top) {
+          if (paneValues.delete(id)) {
+            paneIds.delete(token);
+            publishPanes();
+          }
+          return;
+        }
+        const old = paneValues.get(id);
+        if (old && old.run === run && old.reading === reading && old.box.left === left
+            && old.box.right === right && old.box.top === top && old.box.bottom === bottom) return;
+        const key = id ?? nextPaneId++;
+        paneIds.set(token, key);
+        paneValues.set(key, Object.freeze({ id: key, run, reading,
+          box: Object.freeze({ left, right, top, bottom }) }));
+        publishPanes();
       }
 
       function persistComfort() {
@@ -1519,6 +1598,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         pendingReplay = null;
         selected = null;
         activeMode = null;
+        clearPanes();
         originalPref = null;
         skinFontChanged = false;
         initialRestore = null;
@@ -1590,7 +1670,10 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const snapshot = snapshotArg && typeof snapshotArg === 'object' ? snapshotArg : getSnapshot();
         if (!snapshot || typeof snapshot !== 'object') return;
         const active = activeIdOf(snapshot);
-        if (!active) return;
+        if (!active) {
+          clearPanes();
+          return;
+        }
         const pref = typeof snapshot.preference === 'string' ? snapshot.preference : undefined;
         if (pref && pref.length > 0 && !isOurs(pref)) lastExternalPref = pref;
 
@@ -1620,8 +1703,11 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           return;
         }
 
+        // A duplicate form replay can transiently report the native theme. Keep
+        // composer geometry until a real theme exit is confirmed in clearSelection.
         activeMode = null;
         if (selected === null) {
+          clearPanes();
           skinFontChanged = false;
           return;
         }
@@ -1848,6 +1934,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         activeMode = null;
         originalPref = null;
         initialRestore = null;
+        clearPanes();
         skinFontChanged = false;
         const hadFocus = comfortState.focus;
         if (hadFocus) comfortState.focus = false;
@@ -1861,6 +1948,9 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       function dispose() {
         if (disposed) return;
         disposed = true;
+        page?.removeEventListener?.('visibilitychange', onVisibility);
+        paneListeners.clear();
+        clearPanes();
         pendingReplay = null;
         internalOp = true;
         try {
@@ -1994,7 +2084,13 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       }
 
       started = true;
+      page?.addEventListener?.('visibilitychange', onVisibility);
       return {
+        scene: () => scene,
+        setScene,
+        reportPane,
+        panes: () => paneSnapshot,
+        subscribePanes,
         options,
         defaults,
         preview,
@@ -2027,7 +2123,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         }
       }
 
-      return function Stage({ look, phase = 'idle', hold, pulse = 0, session, apiRef }) {
+      return function Stage({ look, phase = 'idle', hold, pulse = 0, session, apiRef, scene = 'home' }) {
         const canvasRef = React.useRef(null);
         const blurredRef = React.useRef(false);
         const instanceRef = React.useRef(null);
@@ -2039,6 +2135,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         propsRef.current = { look, phase, hold };
 
         const dark = !(look && look.mode === 'light');
+        const chat = scene === 'chat';
+        const transition = look?.motion === 'off' || hold ? 'none' : 'opacity .38s ease, transform .55s ease';
 
         function apply(api) {
           if (!api || typeof api.set !== 'function') return;
@@ -2188,6 +2286,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           'div',
           {
             'aria-hidden': 'true',
+            'data-scene': scene,
+            className:'lh-dw-stage',
             style: {
               position: 'absolute',
               inset: 0,
@@ -2196,21 +2296,32 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
               overflow: 'hidden',
               pointerEvents: 'none',
               backgroundColor: 'transparent',
+              opacity: scene === 'long' ? 'var(--dw-long-stage,.2)' : 1,
+              transition,
+            },
+          },
+          h('style', null, '@media(prefers-reduced-motion:reduce){.lh-dw-stage,.lh-dw-sea,.lh-dw-swimmer{transition:none!important}} @media(forced-colors:active){.lh-dw-stage{display:none!important}}'),
+          h('div', {
+            className:'lh-dw-sea',
+            style: {
+              position:'absolute', inset:0, opacity:chat ? .52 : 1, transition,
               backgroundImage: dark && Number(look?.amount) > 0 && seaImage ? `url("${seaImage}")` : 'none',
               backgroundSize: '100% 100%',
               backgroundPosition: 'right top',
               backgroundRepeat: 'no-repeat',
             },
-          },
+          }),
           h('canvas', {
             ref: canvasRef,
             className: 'lh-dw-swimmer',
-            'data-build': '1.5.0-quiet-r1',
+            'data-build': '1.6.0-tides-r1',
             'aria-hidden': 'true',
             style: {
               position: 'absolute',
               inset: 0,
               display: 'block',
+              transform: chat ? 'translate(var(--dw-drift-x,1%),var(--dw-drift-y,4%))' : 'translate(0,0)',
+              transition,
               width: '100%',
               height: '100%',
               pointerEvents: 'none',
@@ -2225,9 +2336,24 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     const messages = {
       zh: {
         title: '深鲸',
-        orbHint: '深鲸 · 单击打开设置，拖动或用方向键移动，Shift+单击切换专注',
-        orbHover: '深鲸 · 单击打开设置，拖动移位，Shift+单击切换专注',
-        orbKeys: '深鲸 · 回车打开设置，方向键移动，Shift+回车切换专注',
+        orbHint: '深鲸 · 单击打开快捷入口，拖动或用方向键移动，Shift+单击切换专注',
+        orbHover: '深鲸 · 单击打开快捷入口，拖动移位，Shift+单击切换专注',
+        orbKeys: '深鲸 · 回车打开快捷入口，方向键移动，Shift+回车切换专注',
+        waitingAction: '等你操作',
+        startTheme: '应用深鲸',
+        saveDraft: '应用更改',
+        applyDark: '应用深色',
+        applyLight: '应用浅色',
+        notApplied: '深鲸未应用',
+        otherTheme: '其他主题',
+        compare: '按住看当前',
+        comparing: '当前外观',
+        fromSaved: '相比本款设置',
+        sceneMode: '背景场景',
+        auto: '自动', waterline: '仅水线', classic: '经典',
+        sceneHelp: '自动跟随页面，经典固定为首页背景。',
+        composer: '输入消息',
+        afterApply: '应用后开启',
         orbX: '水平位置',
         orbY: '垂直位置',
         orbClose: '关闭深鲸设置',
@@ -2245,14 +2371,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         systemDefault: '默认外观',
         stageAria: '深鲸试演舞台',
         rehearseAria: '试演深鲸一轮',
-        rehearseHint: '点鲸鱼试演，不会发送消息。',
-        replay: '试演',
+        rehearseHint: '模拟输入和发送，不发消息。',
+        replay: '水线试演',
         phaseIdle: '静候',
         phaseFocus: '聚焦',
         phaseTyping: '输入',
-        phaseDive: '加速',
-        phaseRunning: '伴游',
-        phaseSettle: '恢复缓游',
+        phaseDive: '发送',
+        phaseRunning: '运行中',
+        phaseSettle: '收尾',
         phasePause: '暂停',
         accentColor: '强调色',
         canvasColor: '底色',
@@ -2284,7 +2410,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         sceneLabel: '预览场景',
         sceneHome: '首页',
         sceneChat: '对话',
-        sceneLong: '长文与代码',
+        sceneLong: '长文',
         sampleHomeTitle: '欢迎回来，今天聊什么？',
         sampleChatUser: '几点去看海？',
         sampleChatReply: '傍晚吧，正好赶上日落。',
@@ -2294,13 +2420,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         focusHint: '专注模式仅保留配色，关闭后可试演。',
         orbRecovery: '隐藏悬浮球后，可在通用设置或插件设置中找回。',
         comfortLabel: '静海',
+        readingLabel: '阅读与悬浮球',
         comfortNote: '开关即时生效，不会应用草稿。',
         comfortFocus: '专注',
         comfortOrb: '显示悬浮球',
         comfortDock: '吸边与闲置半收',
         comfortOn: '开',
         comfortOff: '关',
-        comfortApplyFirst: '主题尚未应用，应用后静海设置才会在对话中生效。',
+        comfortApplyFirst: '应用深鲸后生效。',
         comfortFocusOn: '专注已开启',
         comfortFocusOff: '专注已关闭',
         comfortOrbShown: '已开启悬浮球显示选项',
@@ -2308,17 +2435,32 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         comfortDockOn: '吸边与闲置半收已开启',
         comfortDockOff: '吸边与闲置半收已关闭',
         comfortFailed: '静海设置失败，请稍后重试。',
-        versionLabel: 'v1.5.0 静海',
+        versionLabel: 'v1.6.0 潮汐',
         changelogShow: '更新日志',
         changelogHide: '收起日志',
-        changelogBody: '本地记录：深浅草稿独立并可撤销上一步；预览可切换首页、对话、长文与代码样例；新增专注、悬浮球与吸边即时控制。仅随插件提供，不联网检查更新。',
+        changelogBody: '潮汐：三个场景都能试演输入框水线。应用深鲸后，按住对比当前外观，松开回到草稿。悬浮球快捷入口可直接切换明暗和动效。仅随插件提供，不联网检查更新。',
         viewReleases: '查看公开版本 ↗',
       },
       en: {
         title: 'Deep Whale',
-        orbHint: 'Deep Whale · Click to open settings, drag or use arrow keys to move, Shift+click toggles Focus',
-        orbHover: 'Deep Whale · Click to open settings, drag to move, Shift+click toggles Focus',
-        orbKeys: 'Deep Whale · Enter opens settings, arrows move, Shift+Enter toggles Focus',
+        orbHint: 'Deep Whale · Click for shortcuts, drag or use arrow keys to move, Shift+click toggles Focus',
+        orbHover: 'Deep Whale · Click for shortcuts, drag to move, Shift+click toggles Focus',
+        orbKeys: 'Deep Whale · Enter opens shortcuts, arrows move, Shift+Enter toggles Focus',
+        waitingAction: 'Waiting for you',
+        startTheme: 'Apply Deep Whale',
+        saveDraft: 'Apply changes',
+        applyDark: 'Apply dark',
+        applyLight: 'Apply light',
+        notApplied: 'Deep Whale not applied',
+        otherTheme: 'Other theme',
+        compare: 'Hold to compare',
+        comparing: 'Current look',
+        fromSaved: 'From saved style',
+        sceneMode: 'Background scene',
+        auto: 'Auto', waterline: 'Waterline only', classic: 'Classic',
+        sceneHelp: 'Auto follows the page. Classic keeps the home background.',
+        composer: 'Message',
+        afterApply: 'On after Apply',
         orbX: 'Horizontal position',
         orbY: 'Vertical position',
         orbClose: 'Close Deep Whale settings',
@@ -2336,14 +2478,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         systemDefault: 'Default look',
         stageAria: 'Deep whale rehearsal stage',
         rehearseAria: 'Rehearse one deep whale cycle',
-        rehearseHint: 'Tap the whale to rehearse. Nothing is sent.',
-        replay: 'Rehearse',
+        rehearseHint: 'Simulate typing and sending. Nothing is sent.',
+        replay: 'Play waterline',
         phaseIdle: 'At rest',
         phaseFocus: 'Focus',
         phaseTyping: 'Typing',
-        phaseDive: 'Surge',
-        phaseRunning: 'Swim-along',
-        phaseSettle: 'Gliding',
+        phaseDive: 'Sending',
+        phaseRunning: 'Running',
+        phaseSettle: 'Finishing',
         phasePause: 'Paused',
         accentColor: 'Accent',
         canvasColor: 'Background',
@@ -2375,23 +2517,24 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         sceneLabel: 'Preview scene',
         sceneHome: 'Home',
         sceneChat: 'Chat',
-        sceneLong: 'Long text & code',
-        sampleHomeTitle: 'Welcome back. What’s on your mind?',
+        sceneLong: 'Article',
+        sampleHomeTitle: 'What’s on your mind?',
         sampleChatUser: 'When shall we go?',
         sampleChatReply: 'Just in time for sunset.',
         sampleLongTitle: 'Tide notes',
-        sampleLongBody: 'As the tide falls, rocks emerge.',
+        sampleLongBody: 'Low tide reveals the rocks.',
         sampleCode: 'const tide = "low";',
         focusHint: 'Focus keeps only colors. Turn it off to rehearse.',
         orbRecovery: 'Show a hidden orb again in General or plugin settings.',
         comfortLabel: 'Quiet Sea',
+        readingLabel: 'Reading & orb',
         comfortNote: 'Instant switches, separate from Apply.',
         comfortFocus: 'Focus',
         comfortOrb: 'Show floating orb',
         comfortDock: 'Dock & idle tuck',
         comfortOn: 'On',
         comfortOff: 'Off',
-        comfortApplyFirst: 'Theme not applied yet. Apply it to use Quiet Sea in chats.',
+        comfortApplyFirst: 'Applies once Deep Whale is on.',
         comfortFocusOn: 'Focus on',
         comfortFocusOff: 'Focus off',
         comfortOrbShown: 'Orb visibility enabled',
@@ -2399,10 +2542,10 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         comfortDockOn: 'Edge docking and idle tuck on',
         comfortDockOff: 'Edge docking and idle tuck off',
         comfortFailed: 'Could not update Quiet Sea settings. Try again in a moment.',
-        versionLabel: 'v1.5.0 Quiet Sea',
+        versionLabel: 'v1.6.0 Tides',
         changelogShow: 'Changelog',
         changelogHide: 'Hide changelog',
-        changelogBody: 'Local notes: separate dark and light drafts with undo; preview samples for home, chat, long text and code; instant Focus, orb and docking controls. Bundled with the plugin; no network update checks.',
+        changelogBody: 'Tides: rehearse the composer waterline in all three scenes. After applying Deep Whale, hold to compare and release to return to your draft. Orb shortcuts switch appearance and motion. No network update checks.',
         viewReleases: 'View public releases ↗',
       },
     };
@@ -2535,58 +2678,64 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       min-width: 0;
       max-width: 100%;
       margin-top: 4px;
-      padding: 10px 12px;
-      border: 1px solid var(--dsw-alias-border-l2);
+      padding: 12px;
+      border: 0;
       border-radius: 12px;
       background: var(--dsw-alias-bg-layer-1);
     }
     .lh-dw-panel-bundle .lh-dw-panel-panel { margin-top: 0; }
-    .lh-dw-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-    .lh-dw-panel-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--dsw-alias-label-primary); }
-    .lh-dw-panel-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+    .lh-dw-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+    .lh-dw-panel-title { overflow-wrap: anywhere; font-size: 16px; font-weight: 600; line-height: 20px; }
+    .lh-dw-panel-head .lh-dw-panel-segmented:only-child { width: 100%; }
     .lh-dw-panel-segmented {
-      display: inline-flex;
-      align-items: center;
-      gap: 2px;
+      display: inline-grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
       min-width: 0;
       max-width: 100%;
       padding: 2px;
-      border: 1px solid var(--dsw-alias-border-l2);
-      border-radius: 9px;
+      border-radius: 10px;
       background: var(--dsw-alias-bg-base);
     }
     .lh-dw-panel-segment {
-      flex: 1 1 auto;
+      position: relative;
       min-width: 0;
-      min-height: 34px;
-      padding: 0 12px;
-      border: 0;
-      border-radius: 7px;
+      min-height: 36px;
+      padding: 4px 12px;
+      border: 1px solid transparent;
+      border-radius: 8px;
       background: transparent;
-      color: var(--dsw-alias-label-secondary);
+      color: var(--dsw-alias-label-primary);
       font-size: 13px;
-      font-weight: 600;
+      font-weight: 500;
       line-height: 1.2;
-      white-space: nowrap;
+      white-space: normal;
+      overflow-wrap: anywhere;
       cursor: pointer;
       transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
     }
     .lh-dw-panel-segment:hover { background: var(--dsw-alias-button-ghost-active-hover); color: var(--dsw-alias-label-primary); }
-    .lh-dw-panel-segment:active { transform: translateY(0.5px); }
+    .lh-dw-panel-segment:not(:disabled):active { transform: scale(0.97); }
     .lh-dw-panel-segment:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
     .lh-dw-panel-segment[aria-pressed="true"] {
-      background: var(--lh-dw-selected-bg, var(--dsw-alias-bg-overlay));
-      color: var(--lh-dw-selected-ink, var(--dsw-alias-label-primary));
-      box-shadow: inset 0 0 0 1px var(--lh-dw-selected-ring, var(--dsw-alias-border-l1));
+      background: var(--dsw-alias-bg-overlay);
+      background: color-mix(in srgb, var(--dsw-alias-bg-overlay) 97%, var(--lh-dw-selected-bg));
+      color: var(--dsw-alias-label-primary);
+      box-shadow: 0 1px 3px var(--dsw-alias-border-l2);
     }
-    .lh-dw-panel-segment[aria-pressed="true"]:hover {
-      box-shadow: inset 0 0 0 1px var(--lh-dw-selected-ring, var(--dsw-alias-border-l1)), 0 0 0 1px var(--lh-dw-selected-ring, var(--dsw-alias-border-l1));
+    .lh-dw-panel-segment[aria-pressed="true"]::after {
+      content: '';
+      position: absolute;
+      inset-inline: 0;
+      margin: auto;
+      bottom: 3px;
+      width: 16px;
+      height: 3px;
+      border-bottom: 2px solid currentColor;
+      border-radius: 50%;
     }
-    .lh-dw-panel-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
-    .lh-dw-panel-meta-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
-    .lh-dw-panel-tag { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 5px; background: var(--dsw-alias-bg-overlay); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; white-space: nowrap; }
-    .lh-dw-panel-meta-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
     .lh-dw-panel-stage {
+      container: lh-dw-stage / size;
       position: relative;
       isolation: isolate;
       display: block;
@@ -2613,11 +2762,28 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     .lh-dw-panel-stage:active { filter: brightness(0.985); }
     .lh-dw-panel-stage:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
     .lh-dw-panel-stage > * { pointer-events: none; }
-    .lh-dw-panel-phase {
+    .lh-dw-panel-commit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+    .lh-dw-panel-commit > span { flex: 1 1 80px; overflow-wrap: anywhere; }
+    .lh-dw-panel-compare { touch-action: none; user-select: none; -webkit-user-select: none; }
+    .lh-dw-panel-compare[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
+    .lh-dw-panel-composer {
       position: absolute;
-      right: 8px;
+      inset-inline: 5%;
       bottom: 8px;
       z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      height: 40px;
+      padding: 8px 8px 0;
+      border-radius: 10px;
+      background: var(--lh-dw-paper);
+      font-size: 12px;
+    }
+    .lh-dw-panel-placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lh-dw-panel-phase {
+      flex: none;
       display: inline-flex;
       align-items: center;
       max-width: calc(100% - 16px);
@@ -2625,7 +2791,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       padding: 0 8px;
       overflow: hidden;
       border: 1px solid var(--dsw-alias-border-l2);
-      border-radius: 999px;
+      border-radius: 6px;
       background: var(--dsw-alias-bg-overlay);
       color: var(--dsw-alias-label-primary);
       font-size: 12px;
@@ -2634,27 +2800,32 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       text-overflow: ellipsis;
       pointer-events: none;
     }
-    .lh-dw-panel-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
-    .lh-dw-panel-hint { flex: 1 1 180px; min-width: 0; margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+    .lh-dw-panel-caption { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; min-width: 0; }
+    .lh-dw-panel-hint { flex: 1 1 180px; min-width: 0; margin: 0; font-size: 13px; line-height: 1.4; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; text-wrap: balance; }
     .lh-dw-panel-replay {
-      flex: none;
-      min-height: 32px;
-      padding: 0 10px;
-      border: 1px solid var(--dsw-alias-border-l2);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      max-width: 100%;
+      min-height: 40px;
+      padding: 4px 8px;
+      border: 0;
       border-radius: 8px;
-      background: var(--dsw-alias-bg-base);
+      background: transparent;
       color: var(--dsw-alias-label-primary);
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 600;
       line-height: 1.2;
-      white-space: nowrap;
+      white-space: normal;
+      overflow-wrap: anywhere;
       cursor: pointer;
       transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
     }
     .lh-dw-panel-replay:hover { background: var(--dsw-alias-button-ghost-active-hover); }
     .lh-dw-panel-replay:active { transform: translateY(0.5px); }
     .lh-dw-panel-replay:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-    .lh-dw-panel-colors { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .lh-dw-panel-colors { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin-top: 8px; }
     .lh-dw-panel-color-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; min-height: 34px; }
     .lh-dw-panel-label { flex: 0 0 46px; min-width: max-content; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--dsw-alias-label-primary); white-space: nowrap; }
     .lh-dw-panel-dots { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
@@ -2780,23 +2951,25 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     }
     .lh-dw-panel-range-value { flex: 0 0 40px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
     .lh-dw-panel-motion-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; min-height: 34px; }
-    .lh-dw-panel-motion-row .lh-dw-panel-segmented { flex: 1 1 auto; flex-wrap: wrap; }
-    .lh-dw-panel-motion-row .lh-dw-panel-segment { padding: 0 10px; }
+    .lh-dw-panel-motion-row .lh-dw-panel-segmented { flex: 1 1 192px; }
+    .lh-dw-panel-motion-row .lh-dw-panel-segment { padding-inline: 4px; }
     .lh-dw-panel-subhint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
-    .lh-dw-panel-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+    .lh-dw-panel-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; margin-top: 8px; }
     .lh-dw-panel-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
-      min-height: 38px;
-      padding: 0 12px;
-      border: 1px solid var(--dsw-alias-border-l2);
+      gap: 4px;
+      min-height: 40px;
+      max-width: 100%;
+      padding: 4px 12px;
+      border: 1px solid transparent;
       border-radius: 8px;
       font-size: 13px;
       font-weight: 600;
       line-height: 1.2;
-      white-space: nowrap;
+      white-space: normal;
+      overflow-wrap: anywhere;
       cursor: pointer;
       transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease, transform 100ms ease;
     }
@@ -2809,19 +2982,20 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     .lh-dw-panel-btn-primary:not(:disabled):hover { opacity: 0.9; }
     .lh-dw-panel-btn-primary:not(:disabled):active { opacity: 0.82; }
     .lh-dw-panel .lh-dw-panel-btn:disabled { opacity: 1; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-overlay); border-color: var(--dsw-alias-border-l1); cursor: default; }
-    .lh-dw-panel-scenes { display: flex; min-width: 0; max-width: 100%; }
-    .lh-dw-panel-scenes .lh-dw-panel-segmented { flex: 1 1 auto; flex-wrap: wrap; }
-    .lh-dw-panel-scenes .lh-dw-panel-segment { min-height: 30px; padding: 0 10px; font-size: 12px; }
+    .lh-dw-panel-scenes, .lh-dw-panel-background { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+    .lh-dw-panel-scenes .lh-dw-panel-segmented { flex: 1 1 172px; background: transparent; }
+    .lh-dw-panel-scenes .lh-dw-panel-segment[aria-pressed="true"] { background: transparent; box-shadow: none; font-weight: 600; }
+    .lh-dw-panel-background .lh-dw-panel-segmented { flex: 1 1 208px; }
+    .lh-dw-panel-scenes .lh-dw-panel-segment, .lh-dw-panel-background .lh-dw-panel-segment { padding-inline: 4px; }
     .lh-dw-panel-preview { position: relative; min-width: 0; max-width: 100%; }
     .lh-dw-panel-preview .lh-dw-panel-stage { display: block; }
     .lh-dw-panel-stage:disabled, .lh-dw-panel-replay:disabled { cursor: default; }
-    .lh-dw-panel-stage:is([data-scene="chat"], [data-scene="long"]) { min-height: 150px; }
     .lh-dw-panel-stage[data-scene="long"] > div { opacity: 0.2; }
     .lh-dw-panel-sample {
       position: absolute;
       z-index: 1;
       top: 12px;
-      bottom: 36px;
+      bottom: 56px;
       left: 5%;
       right: 5%;
       display: flex;
@@ -2846,41 +3020,45 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     .lh-dw-panel-sample-bubble { max-width: 86%; padding: 5px 10px; border-radius: 12px 12px 12px 3px; background: var(--lh-dw-paper); }
     .lh-dw-panel-sample-user { align-self: flex-end; border-radius: 12px 12px 3px; background: color-mix(in srgb, var(--lh-dw-tint) 14%, var(--lh-dw-paper)); }
     .lh-dw-panel-sample-code { max-width: 100%; white-space: normal; overflow-wrap: anywhere; padding: 3px 8px; border-left: 2px solid var(--lh-dw-tint); background: var(--lh-dw-paper); color: inherit; font: 12px/1.5 ui-monospace, Menlo, monospace; }
-    .lh-dw-panel-comfort { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-block: 9px; border-block: 1px solid var(--dsw-alias-border-l2); }
+    @container lh-dw-stage (max-height: 148px) {
+      .lh-dw-panel-composer { bottom: 4px; height: 36px; padding-top: 4px; }
+      .lh-dw-panel-sample { top: 4px; bottom: 44px; gap: 2px; line-height: 16px; }
+      .lh-dw-panel-sample[data-scene="chat"] { justify-content: center; }
+      .lh-dw-panel-sample-bubble { padding: 4px 8px; max-width: 100%; }
+      .lh-dw-panel-sample-code { padding-block: 0; line-height: 16px; }
+      .lh-dw-panel-sample[data-scene="home"] { padding-top: 4px; font-size: 14px; }
+    }
+    .lh-dw-panel-comfort { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 8px; padding-block: 16px; border-block: 1px solid var(--dsw-alias-border-l2); }
     .lh-dw-panel-comfort-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
-    .lh-dw-panel-comfort-title { font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-primary); white-space: nowrap; }
+    .lh-dw-panel-comfort-title { font-size: 14px; font-weight: 600; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
     .lh-dw-panel-comfort-note { min-width: 0; font-size: 12px; line-height: 1.4; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
-    .lh-dw-panel-comfort-row { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+    .lh-dw-panel-comfort-row { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
     .lh-dw-panel-chip {
-      flex: 1 0 auto;
-      justify-content: center;
+      flex: 1 1 auto;
+      justify-content: flex-start;
       display: inline-flex;
       align-items: center;
-      min-height: 32px;
+      gap: 8px;
+      min-height: 36px;
       max-width: 100%;
-      padding: 0 10px;
-      border: 1px solid var(--dsw-alias-border-l2);
-      border-radius: 999px;
-      background: var(--dsw-alias-bg-base);
+      padding: 4px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
       color: var(--dsw-alias-label-primary);
-      font-size: 12px;
-      font-weight: 600;
+      font-size: 13px;
+      font-weight: 500;
       line-height: 1.2;
-      white-space: nowrap;
+      white-space: normal;
+      overflow-wrap: anywhere;
       cursor: pointer;
       transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 100ms ease;
     }
     .lh-dw-panel-chip:hover { background: var(--dsw-alias-button-ghost-active-hover); }
     .lh-dw-panel-chip:active { transform: translateY(0.5px); }
     .lh-dw-panel-chip:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-    .lh-dw-panel-chip[aria-pressed="true"] {
-      background: var(--lh-dw-selected-bg, var(--dsw-alias-bg-overlay));
-      color: var(--lh-dw-selected-ink, var(--dsw-alias-label-primary));
-      box-shadow: inset 0 0 0 1px var(--lh-dw-selected-ring, var(--dsw-alias-border-l1));
-    }
-    .lh-dw-panel-chip[aria-pressed="true"]:hover {
-      box-shadow: inset 0 0 0 1px var(--lh-dw-selected-ring, var(--dsw-alias-border-l1)), 0 0 0 1px var(--lh-dw-selected-ring, var(--dsw-alias-border-l1));
-    }
+    .lh-dw-panel-chip::before { content: ''; flex: none; width: 12px; height: 12px; border: 1px solid currentColor; border-radius: 4px; }
+    .lh-dw-panel-chip[aria-pressed="true"]::before { background: currentColor; box-shadow: inset 0 0 0 2px var(--dsw-alias-bg-layer-1); }
     .lh-dw-panel-comfort-status:empty { display: none; }
     .lh-dw-panel-comfort-status { min-width: 0; font-size: 12px; line-height: 1.4; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
     .lh-dw-panel-comfort-status-error { color: var(--dsw-alias-state-error-primary); }
@@ -2914,7 +3092,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     .lh-dw-panel-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     .lh-dw-panel-panel[data-motion="off"] button,
     .lh-dw-panel-panel[data-motion="off"] input { transition: none; }
-    .lh-dw-panel-panel[data-motion="off"] button:active { transform: none; }
+    .lh-dw-panel-panel[data-motion="off"] button:active { transform: none !important; }
     .lh-dw-panel-panel[data-motion="off"] .lh-dw-panel-stage:active { filter: none; }
     @media (prefers-reduced-motion: reduce) {
       .lh-dw-panel *, .lh-dw-panel *::before, .lh-dw-panel *::after {
@@ -2926,6 +3104,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       .lh-dw-panel-stage:active { filter: none !important; }
     }
     @media (forced-colors: active) {
+      .lh-dw-panel :focus-visible { outline-color: Highlight; }
+      .lh-dw-panel-compare[aria-pressed="true"] { border-color: Highlight; }
       .lh-dw-panel-stage { border-color: ButtonText; }
       .lh-dw-panel-phase { background: Canvas !important; color: CanvasText !important; border-color: CanvasText !important; }
       .lh-dw-panel-segment[aria-pressed="true"] { border: 1px solid Highlight; background: Highlight !important; color: HighlightText !important; box-shadow: none; }
@@ -2941,22 +3121,20 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       .lh-dw-panel-chip[aria-pressed="true"] { border: 1px solid Highlight; background: Highlight !important; color: HighlightText !important; box-shadow: none; }
     }
     @container lh-dw-panel (max-width: 379px) {
-      .lh-dw-panel-panel { padding: 8px 10px; }
-      .lh-dw-panel-stage { height: 150px; }
+      .lh-dw-panel-panel { padding: 8px; }
+      .lh-dw-panel-stage { height: 184px; }
       .lh-dw-panel-label { flex-basis: 42px; }
       .lh-dw-panel-dot-btn { width: 32px; height: 32px; }
-      .lh-dw-panel-btn { padding: 0 11px; }
-      .lh-dw-panel-segment { padding: 0 10px; }
+      .lh-dw-panel-btn { padding-inline: 8px; }
+      .lh-dw-panel-segment { padding-inline: 8px; }
       .lh-dw-panel-version { gap: 4px 8px; }
-      .lh-dw-panel-scenes .lh-dw-panel-segment { padding: 0 8px; }
     }
     @container lh-dw-panel (max-width: 300px) {
-      .lh-dw-panel-stage { height: 180px; }
-      .lh-dw-panel-stage:is([data-scene="chat"], [data-scene="long"]) { min-height: 180px; }
-      .lh-dw-panel-sample { font-size: 12px; }
-      .lh-dw-panel-meta-name { max-width: 132px; }
+      .lh-dw-panel-stage { height: 204px; }
       .lh-dw-panel-custom-color { margin-left: 0; }
-      .lh-dw-panel-segment { padding: 0 8px; }
+    }
+    @container lh-dw-panel (max-width: 244px) {
+      .lh-dw-panel-stage { min-height: 176px; }
     }
     `;
 
@@ -3307,6 +3485,26 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         return snapshot();
       }
 
+      Bundle.quickApply = function quickApply(mode, motion) {
+        const failed = { ok: false, saved: false };
+        if (!MODES.includes(mode) || (motion !== undefined && !MOTIONS.includes(motion))) return failed;
+        let before, result;
+        try {
+          before = studio.options(mode);
+          if (!before) return failed;
+          result = studio.apply(mode, { ...before, ...(motion === undefined ? {} : { motion }) });
+        } catch { return failed; }
+        if (result?.ok !== true) return failed;
+        // Rebase untouched motion in undo entries too: undoing a color must not undo a shortcut.
+        if (session && motion !== undefined && motion !== before.motion) {
+          const follow = (draft) => draft.motion === before.motion ? { ...draft, motion } : draft;
+          const { drafts, history } = session;
+          publish({ ...drafts, [mode]: follow(drafts[mode]) }, history.map(step =>
+            step.mode === mode ? { ...step, draft: follow(step.draft) } : step));
+        }
+        return { ok: true, saved: result.saved === true };
+      };
+
       function Studio(props) {
         const t = fallbackT(props && props.t);
         const showTitle = !props || props.showTitle !== false;
@@ -3329,27 +3527,60 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const [pulse, setPulse] = React.useState(0);
         const [runId, setRunId] = React.useState(0);
         const [pointer, setPointer] = React.useState({ x: 0, y: 0 });
-        const [focused, setFocused] = React.useState(false);
+        const [holding, setHolding] = React.useState(false);
+        React.useEffect(() => {
+          if (!holding) return undefined;
+          const release = () => setHolding(false);
+          if (!active) release();
+          const win = typeof window === 'undefined' ? null : window;
+          win?.addEventListener?.('blur', release);
+          win?.addEventListener?.('pointerup', release);
+          win?.addEventListener?.('pointercancel', release);
+          return () => {
+            win?.removeEventListener?.('blur', release);
+            win?.removeEventListener?.('pointerup', release);
+            win?.removeEventListener?.('pointercancel', release);
+          };
+        }, [holding, active]);
         const cacheRef = typeof React.useRef === 'function' ? React.useRef(null) : { current: null };
         if (!cacheRef.current) {
           cacheRef.current = {
             previews: new Map(),
             recommendations: new Map(),
             runSignature: null,
+            sample: { current: null },
+            previousScene: scene,
           };
         }
         const cache = cacheRef.current;
         const reduced = useReducedMotion();
         const draft = drafts[mode] || drafts.dark;
         const comfort = comfortLocal || readComfort();
-        const canAnimate = !comfort.focus && draft.amount > 0 && draft.motion !== 'off' && !reduced;
+        const background = studio.scene?.() ?? 'auto';
+        const appliedOptions = active ? getOptions(active) : null;
+        const comparing = holding && !!active;
+        // Holding changes the displayed look, not the draft's rehearsal timeline.
+        const clockEnabled = !comfort.focus && draft.amount > 0 && draft.motion !== 'off' && !reduced;
+        const canAnimate = !comparing && clockEnabled;
         const zeroAmount = draft.amount === 0;
         const runSignature = `${mode}|${draft.motion}|${zeroAmount ? '0' : '1'}|${reduced ? 'r' : 'n'}`;
         const interactive = canAnimate && phase !== 'pause';
 
+        // Change the sample only. Stage and Waterline keep their playback clocks.
+        React.useEffect(() => {
+          const changed = cache.previousScene !== scene;
+          cache.previousScene = scene;
+          if (!changed || !canAnimate) return;
+          const transition = cache.sample.current?.animate?.(
+            [{ opacity: 0.65, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }],
+            { duration: 160, easing: 'ease-out' }
+          );
+          return () => transition?.cancel();
+        }, [scene, canAnimate]);
+
         React.useEffect(() => {
           if (!runId) return undefined;
-          if (!canAnimate) {
+          if (!clockEnabled) {
             cache.runSignature = null;
             setPhase('idle');
             setRunId(0);
@@ -3387,7 +3618,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             }
             timers.length = 0;
           };
-        }, [runId, runSignature, canAnimate]);
+        }, [runId, runSignature, clockEnabled]);
 
         React.useEffect(() => {
           if (!interactive) {
@@ -3401,9 +3632,12 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const rawPreview = callPreview(mode, draft, cache.previews);
         const contrastOk = contrastRatio(draft.accent, draft.canvas) >= MIN_CONTRAST;
         const invalidDraft = !rawPreview || !contrastOk;
-        const safePreview =
+        const draftPreview =
           rawPreview || callPreview(mode, defaults, cache.previews) || fallbackLook(mode, draft);
-        const lookColors = safePreview.colors;
+        const currentPreview = comparing ? callPreview(active, appliedOptions, cache.previews) : null;
+        const safePreview = currentPreview || draftPreview;
+        const lookColors = draftPreview.colors;
+        const paper = safePreview.colors;
         const selectedSegmentStyle = {
           '--lh-dw-selected-bg': lookColors.canvas,
           '--lh-dw-selected-ink': lookColors.text,
@@ -3414,9 +3648,9 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           '--lh-dw-dot-ring': lookColors.accent,
         };
         const badgeStyle = {
-          background: hexToRgba(lookColors.canvas, 0.84),
-          borderColor: hexToRgba(lookColors.accent, 0.48),
-          color: lookColors.text,
+          background: hexToRgba(paper.canvas, 0.84),
+          borderColor: hexToRgba(paper.accent, 0.48),
+          color: paper.text,
         };
         const rangeStyle = {
           '--lh-dw-range-accent': lookColors.accent,
@@ -3426,18 +3660,27 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           '--lh-dw-range-fill': `${draft.amount}%`,
         };
         const sampleInk =
-          contrastRatio(lookColors.text, lookColors.canvas) >= MIN_CONTRAST
-            ? lookColors.text
-            : inkForColor(lookColors.canvas);
+          contrastRatio(paper.text, paper.canvas) >= MIN_CONTRAST
+            ? paper.text
+            : inkForColor(paper.canvas);
         const sampleStyle = {
-          '--lh-dw-paper': hexToRgba(lookColors.canvas, 0.86),
-          '--lh-dw-tint': lookColors.accent,
+          '--lh-dw-paper': hexToRgba(paper.canvas, 0.86),
+          '--lh-dw-tint': paper.accent,
           color: sampleInk,
           pointerEvents: 'none',
         };
-        const appliedOptions = active ? getOptions(active) : null;
+        const baseline = active === mode ? appliedOptions : getOptions(mode);
+        const changes = [];
+        for (const field of ['accent', 'canvas']) {
+          if (!sameHex(baseline[field], draft[field])) {
+            changes.push(`${t(field === 'accent' ? 'accentColor' : 'canvasColor')} ${baseline[field]} → ${draft[field]}`);
+          }
+        }
+        const delta = draft.amount - baseline.amount;
+        if (delta) changes.push(`${t('amountLabel')} ${delta > 0 ? '+' : ''}${delta}`);
         const sameAsApplied = active === mode && appliedOptions && sameOptions(appliedOptions, draft);
-        const canApply = !invalidDraft && !sameAsApplied;
+        const pendingApply = !invalidDraft && !sameAsApplied;
+        const canApply = !comparing && pendingApply;
         const canReset = !sameOptions(draft, defaults);
         const canRestore = active !== null;
         const canUndo = history.length > 0;
@@ -3462,7 +3705,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const previewName = previewLabel(mode, comfort.focus ? 'off' : draft.motion, t);
         const currentName = active
           ? previewLabel(active, comfort.focus ? 'off' : appliedOptions.motion, t)
-          : t('systemDefault');
+          : t('otherTheme');
         const staleFeedback = (feedback?.key === 'applied' && !sameAsApplied) ||
           (feedback?.key === 'restored' && active);
         const visibleFeedback = staleFeedback ? null : feedback;
@@ -3481,7 +3724,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         } else if (visibleFeedback) {
           statusText = feedbackText(visibleFeedback, t);
           statusError = visibleFeedback.tone === 'error';
-        } else if (canApply) {
+        } else if (pendingApply) {
           statusText = t('previewOnly');
         } else {
           statusText = t('inUse');
@@ -3491,13 +3734,31 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           : 'lh-dw-panel-status';
         const storageFailed = !!(visibleFeedback && visibleFeedback.saved === false);
         const applyLabel = `${t('apply')} ${previewName}`;
+        const shown = currentPreview ? appliedOptions : draft;
         const stageProps = {
-          look: safePreview,
-          phase,
+          look: reduced || (!rawPreview && !currentPreview)
+            ? { ...safePreview, amount: shown.amount, motion: reduced ? 'off' : shown.motion } : safePreview,
+          scene: background === 'classic' ? 'home' : scene,
+          phase: clockEnabled && shown.amount > 0 && shown.motion !== 'off' ? phase : 'idle',
           pulse,
           x: interactive ? pointer.x : 0,
           y: interactive ? pointer.y : 0,
         };
+
+        function selectBackground(value) {
+          let result;
+          try { result = studio.setScene(value); } catch { result = null; }
+          setComfortFeedback(!result?.ok ? { tone: 'error', key: 'comfortFailed' }
+            : result.saved ? null : { key: 'sceneMode', saved: false });
+        }
+
+        function compareKey(event) {
+          if (event.key === 'Escape') { setHolding(false); return; }
+          if (!['Enter', ' ', 'Space', 'Spacebar'].includes(event.key)) return;
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          if (!event.repeat) setHolding(true);
+        }
 
         function changeDraft(patch, tag) {
           const current = snapshot();
@@ -3525,12 +3786,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         }
 
         function startRehearsal() {
-          if (!canAnimate) {
-            cache.runSignature = null;
-            setPhase('idle');
-            setRunId(0);
-            return;
-          }
+          if (!canAnimate) return;
           setPulse((value) => value + 1);
           setPhase('focus');
           setRunId((value) => value + 1);
@@ -3750,20 +4006,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         return h(
           'div',
           { className: 'lh-dw-panel-panel', 'data-motion': comfort.focus ? 'off' : draft.motion },
-          showTitle
-            ? h(
-                'div',
-                { className: 'lh-dw-panel-head' },
-                h(
-                  'div',
-                  { className: 'lh-dw-panel-title', role: 'heading', 'aria-level': 2 },
-                  t('title')
-                )
-              )
-            : null,
-          h(
-            'div',
-            { className: 'lh-dw-panel-modes' },
+          h('div', { className: 'lh-dw-panel-head' },
+            showTitle ? h('div', { className: 'lh-dw-panel-title', role: 'heading', 'aria-level': 2 }, t('title')) : null,
             h(
               'div',
               {
@@ -3787,25 +4031,56 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
               )
             )
           ),
+          h('div', { className: 'lh-dw-panel-commit' },
+            h('span', { className: statusClass },
+              statusError || storageFailed ? statusText : !active ? t('notApplied') :
+                sameAsApplied ? statusText : `${t('labelCurrent')} · ${currentName}`),
+            h('button', {
+              type: 'button', className: 'lh-dw-panel-btn lh-dw-panel-btn-primary lh-dw-panel-apply-top',
+              disabled: !canApply, onClick: handleApply,
+            }, t(!active ? 'startTheme' : active === mode ? 'saveDraft' : mode === 'dark' ? 'applyDark' : 'applyLight'))
+          ),
           h(
             'div',
-            { className: 'lh-dw-panel-meta' },
+            { className: 'lh-dw-panel-preview' },
             h(
-              'div',
-              { className: 'lh-dw-panel-meta-item' },
-              h('span', { className: 'lh-dw-panel-tag' }, t('labelPreview')),
-              h('span', { className: 'lh-dw-panel-meta-name' }, previewName)
-            ),
-            h(
-              'div',
-              { className: 'lh-dw-panel-meta-item' },
-              h('span', { className: 'lh-dw-panel-tag' }, t('labelCurrent')),
-              h('span', { className: 'lh-dw-panel-meta-name' }, currentName)
+              'button',
+              {
+                type: 'button',
+                className: 'lh-dw-panel-stage',
+                'data-scene': scene,
+                disabled: !canAnimate,
+                'aria-label': `${t(canAnimate ? 'rehearseAria' : 'labelPreview')} · ${previewName}`,
+                'aria-describedby': hintId,
+                onClick: startRehearsal,
+                onKeyDown: handleStageKeyDown,
+                onFocus: handlePointerLeave,
+                onBlur: handlePointerLeave,
+                onPointerMove: handlePointerMove,
+                onMouseMove: handlePointerMove,
+                onPointerLeave: handlePointerLeave,
+                onMouseLeave: handlePointerLeave,
+                style: { background: safePreview.colors.canvas },
+              },
+              Stage && !comfort.focus && background !== 'waterline' ? h(Stage, stageProps) : null,
+              h('span', {
+                ref: cache.sample, className: 'lh-dw-panel-sample', 'data-scene': scene,
+                'aria-hidden': 'true', style: sampleStyle,
+              }, renderSceneSample()),
+              h('span', { className: 'lh-dw-panel-composer', 'aria-hidden': 'true', style: sampleStyle },
+                Waterline && !comfort.focus && shown.amount > 0 ? h(Waterline, {
+                  look: stageProps.look, phase: stageProps.phase, pulse, focused: stageProps.phase === 'focus',
+                }) : null,
+                h('span', { className: 'lh-dw-panel-placeholder' }, t(stageProps.phase === 'typing' ? 'sampleChatUser' : 'composer')),
+                h('span', { className: 'lh-dw-panel-phase', style: badgeStyle },
+                  t(comfort.focus ? 'comfortFocus' : stageProps.look.motion === 'off' ? 'motionOff' : PHASE_KEYS[stageProps.phase]))
+              )
             )
           ),
           h(
             'div',
             { className: 'lh-dw-panel-scenes' },
+            h('span', { className: 'lh-dw-panel-label' }, t('labelPreview')),
             h(
               'div',
               {
@@ -3832,46 +4107,27 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           ),
           h(
             'div',
-            { className: 'lh-dw-panel-preview' },
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'lh-dw-panel-stage',
-                'data-scene': scene,
-                disabled: !canAnimate,
-                'aria-label': `${t(canAnimate ? 'rehearseAria' : 'labelPreview')} · ${previewName}`,
-                'aria-describedby': hintId,
-                onClick: startRehearsal,
-                onKeyDown: handleStageKeyDown,
-                onFocus: () => setFocused(true),
-                onBlur: () => setFocused(false),
-                onPointerMove: handlePointerMove,
-                onMouseMove: handlePointerMove,
-                onPointerLeave: handlePointerLeave,
-                onMouseLeave: handlePointerLeave,
-                style: { background: safePreview.colors.canvas },
-              },
-              Stage && !comfort.focus ? h(Stage, stageProps) : null,
-              h('span', {
-                className: 'lh-dw-panel-sample', 'data-scene': scene,
-                'aria-hidden': 'true', style: sampleStyle,
-              }, renderSceneSample()),
-              h(
-                'span',
-                { className: 'lh-dw-panel-phase', 'aria-hidden': 'true', style: badgeStyle },
-                t(comfort.focus ? 'comfortFocus' : PHASE_KEYS[phase] || 'phaseIdle')
-              )
-            )
-          ),
-          h(
-            'div',
             { className: 'lh-dw-panel-caption' },
-            h(
-              'p',
-              { className: 'lh-dw-panel-hint', id: hintId },
-              hintText
-            ),
+            active ? h('button', {
+              type: 'button', className: 'lh-dw-panel-btn lh-dw-panel-btn-secondary lh-dw-panel-compare',
+              'aria-pressed': comparing ? 'true' : 'false',
+              onPointerDown: event => {
+                if (event.button > 0 || event.isPrimary === false) return;
+                event.currentTarget?.setPointerCapture?.(event.pointerId);
+                setHolding(true);
+              },
+              onPointerUp: () => setHolding(false), onPointerCancel: () => setHolding(false),
+              onLostPointerCapture: () => setHolding(false), onBlur: () => setHolding(false),
+              onKeyDown: compareKey,
+              onKeyUp: event => {
+                if (['Enter', ' ', 'Space', 'Spacebar'].includes(event.key)) {
+                  event.preventDefault?.();
+                  event.stopPropagation?.();
+                  setHolding(false);
+                }
+              },
+              onClick: event => { event.preventDefault?.(); event.stopPropagation?.(); },
+            }, t('compare')) : null,
             h(
               'button',
               {
@@ -3880,7 +4136,16 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
                 disabled: !canAnimate,
                 onClick: startRehearsal,
               },
+              h('svg', {
+                'aria-hidden': 'true', focusable: 'false', width: 14, height: 14, viewBox: '0 0 16 16',
+                fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinejoin: 'round',
+              }, h('path', { d: 'M4 2.5 13 8 4 13.5Z' })),
               t('replay')
+            ),
+            h(
+              'p',
+              { className: 'lh-dw-panel-hint', id: hintId },
+              currentPreview ? `${t('comparing')} · ${currentName}` : hintText
             )
           ),
           h(
@@ -3888,14 +4153,27 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             {
               className: 'lh-dw-panel-comfort',
               role: 'group',
-              'aria-label': t('comfortLabel'),
+              'aria-label': t('readingLabel'),
             },
             h(
               'div',
               { className: 'lh-dw-panel-comfort-head' },
-              h('span', { className: 'lh-dw-panel-comfort-title' }, t('comfortLabel')),
+              h('span', { className: 'lh-dw-panel-comfort-title' }, t('readingLabel')),
               h('span', { className: 'lh-dw-panel-comfort-note' }, t(active ? 'comfortNote' : 'comfortApplyFirst'))
             ),
+            h('div', { className: 'lh-dw-panel-background' },
+              h('span', { className: 'lh-dw-panel-label' }, t('sceneMode')),
+              h('div', { className: 'lh-dw-panel-segmented', role: 'group', 'aria-label': t('sceneMode') },
+                ['auto', 'waterline', 'classic'].map(value => h('button', {
+                  key: value, type: 'button', className: 'lh-dw-panel-segment',
+                  disabled: typeof studio.setScene !== 'function',
+                  'aria-pressed': background === value ? 'true' : 'false',
+                  style: background === value ? selectedSegmentStyle : undefined,
+                  onClick: () => selectBackground(value),
+                }, t(value)))
+              )
+            ),
+            h('p', { className: 'lh-dw-panel-subhint' }, t('sceneHelp')),
             h(
               'div',
               { className: 'lh-dw-panel-comfort-row' },
@@ -3911,7 +4189,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
                     style: comfort[item.key] ? selectedSegmentStyle : undefined,
                     onClick: () => toggleComfort(item.key),
                   },
-                  `${t(item.labelKey)} · ${comfort[item.key] ? t('comfortOn') : t('comfortOff')}`
+                  `${t(item.labelKey)} · ${comfort[item.key] ? t(active ? 'comfortOn' : 'afterApply') : t('comfortOff')}`
                 )
               )
             ),
@@ -3980,6 +4258,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
               `${draft.amount}%`
             )
           ),
+          changes.length ? h('p', { className: 'lh-dw-panel-subhint lh-dw-panel-delta', 'aria-live': 'polite' },
+            `${t('fromSaved')} · ${changes.join(' · ')}`) : null,
           h(
             'div',
             {
@@ -4064,7 +4344,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
                 'aria-live': 'polite',
                 'aria-atomic': 'true',
               },
-              statusText
+              active && sameAsApplied ? `${t('labelCurrent')} · ${currentName} · ${statusText}` : statusText
             ),
             storageFailed
               ? null
@@ -4108,7 +4388,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const active = activeMode();
         const currentName = active
           ? previewLabel(active, readComfort().focus ? 'off' : getOptions(active).motion, t)
-          : t('systemDefault');
+          : t('notApplied');
         return h(
           'div',
           { className: 'lh-dw-panel' },
@@ -4210,15 +4490,21 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       }
     }
 
+    const railGlass = `
+    .lh-dw-seat{position:absolute;inset:0 0 auto;height:0;pointer-events:none}
+    .lh-dw-wait{position:absolute;bottom:3px;right:5%;font-family:inherit;font-size:11px;line-height:16px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);pointer-events:none;white-space:nowrap;user-select:none}
+    @media(forced-colors:active){.lh-dw-seat{display:none}}`;
+
     const glass = `
     .lh-dw-window{position:absolute;inset:0;z-index:auto;overflow:hidden;pointer-events:none;user-select:none;contain:layout paint;transition:opacity .38s ease}
     .lh-dw-window[data-home=true]{z-index:-1}
     .lh-dw-window[data-home=false]~[data-conversation-scroll]{position:relative}
     .lh-dw-window[data-long=true]{opacity:.2}
-    .lh-dw-window[data-long=false] canvas{mask-image:linear-gradient(to bottom,rgba(0,0,0,.25) calc(var(--dw-read,-50px) - 8px),black calc(var(--dw-read,-50px) + 45px)),linear-gradient(to right,transparent var(--dw-edge,0px),black calc(var(--dw-edge,0px) + 85px))}
+    .lh-dw-window{--dw-long-stage:1}
+    .lh-dw-window [data-scene=chat]{--dw-under-text:transparent}
+    .lh-dw-window[data-long=false] canvas{mask-image:linear-gradient(to bottom,var(--dw-under-text,rgba(0,0,0,.25)) calc(var(--dw-read,-50px) - 8px),black calc(var(--dw-read,-50px) + 45px)),linear-gradient(to right,transparent var(--dw-edge,0px),black calc(var(--dw-edge,0px) + 85px))}
     .lh-dw-window[data-hidden=true] *{animation-play-state:paused!important}
     .lh-dw-window[data-paused=true] *{animation-play-state:paused!important}
-    .lh-dw-seat{position:absolute;inset:0 0 auto;height:0;pointer-events:none}
     .lh-dw-seat::after{content:"";position:absolute;inset:0 5% auto;height:8px;background:radial-gradient(ellipse 19% 100% at var(--dw-spot,50%) 0%,var(--dw-water),transparent);opacity:0;transition:opacity .22s ease}
     .lh-dw-seat[data-focus=true]::after{opacity:.34}
     .lh-dw-seat[data-flow=off]::after{transition:none}
@@ -4256,14 +4542,16 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         return React.useMemo(() => {
           const mode = studio.active();
           const look = mode && studio.preview(mode,studio.options(mode));
-          let focus = false;
+          let focus = false, orbVisible = true;
           try {
             const state = typeof studio.comfort === 'function' ? studio.comfort() : null;
             focus = !!(state && state.focus === true);
+            orbVisible = state?.orbVisible !== false;
           } catch {
             focus = false;
           }
-          return {focus, look: look?.amount ? look : null};
+          const geometryOnly = !!mode && orbVisible && (focus || look?.amount === 0);
+          return {focus, geometryOnly, look: Number(look?.amount) > 0 ? look : null, scene:studio.scene?.() ?? 'auto'};
         }, [revision]);
       }
       function useMobileProp(props) {
@@ -4347,10 +4635,13 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         return paused;
       }
 
-      function Life({ hero, look, state }) {
+      function Life({ hero, look, state, scene }) {
         const root = React.useRef(null);
         const apiRef = React.useRef(null);
         const [enabled, setEnabled] = React.useState(false);
+        const quiet = useQuietPaused(root, enabled === true);
+        const [long, setLong] = React.useState(false);
+        const paused = quiet || (scene === 'auto' && !hero && !!state.reading);
         React.useLayoutEffect(() => {
           const node = root.current;
           const body = node.closest('[data-conversation-content]');
@@ -4361,7 +4652,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           }
           setEnabled(true);
           const scroll = body.querySelector('[data-conversation-scroll]');
-          if (!scroll) return;
+          if (!scroll) { setLong(false); return; }
           let raf = null, flow;
           const schedule = () => { if (raf === null) raf = win.requestAnimationFrame(measure); };
           const observer = new win.ResizeObserver(schedule);
@@ -4379,9 +4670,16 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             const room = Math.max(1, box.height - (seat?.offsetHeight || 0));
             const dense = !hero && !!rect && (rect.height > room * .60 || scroll.scrollHeight > scroll.clientHeight + 1);
             node.dataset.long = String(dense);
+            setLong(dense);
             const protect = !hero && !dense && rect && rect.height > 0;
+            // Nudge toward the wider gutter and the gap above the composer.
+            const gutter = protect ? (box.right - rect.right) - (rect.left - box.left) : 0;
+            const dx = Math.max(-box.width * .012, Math.min(box.width * .012, gutter * .12));
+            const dy = protect ? Math.max(0, Math.min(box.height * .065, (room - (rect.bottom - box.top)) * .12)) : 0;
+            node.style.setProperty('--dw-drift-x', Math.round(dx) + 'px');
+            node.style.setProperty('--dw-drift-y', Math.round(dy) + 'px');
             node.style.setProperty('--dw-read', (protect ? Math.ceil(rect.bottom - box.top) : -50) + 'px');
-            node.style.setProperty('--dw-edge', (protect ? Math.ceil(rect.right - box.left) : 0) + 'px');
+            node.style.setProperty('--dw-edge', (protect ? Math.ceil(rect.right - box.left + (scene === 'auto' ? Math.max(0,-dx) : 0)) : 0) + 'px');
           }
           observer.observe(node);
           observer.observe(scroll);
@@ -4395,9 +4693,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             observer.disconnect();
             changes.disconnect();
           };
-        }, [hero, state.session]);
+        }, [hero, state.session, scene]);
 
-        const paused = useQuietPaused(root, enabled === true);
         const stageLook = state.phase === 'typing' && look.motion === 'full'
           ? {...look, motion:'calm'} : look;
         React.useEffect(() => {
@@ -4454,12 +4751,13 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         return h('div', {ref:root, className:'lh-dw-window','data-home':String(!!hero),
           'data-ink':look.mode, 'data-phase':state.phase,'data-paused':String(paused),'aria-hidden':true},
           enabled && h('style', null, glass),
-          enabled && h(Stage, {look:stageLook, phase:state.phase, hold:paused, pulse:state.pulse, session:state.session, apiRef}));
+          enabled && h(Stage, {look:stageLook, scene:hero || scene === 'classic' ? 'home' : long ? 'long' : 'chat',
+            phase:state.phase, hold:paused, pulse:state.pulse, session:state.session, apiRef}));
       }
 
       function Frame(props) {
         const { hero, children } = props;
-        const {look, focus} = useLook();
+        const {look, focus, scene} = useLook();
         const mobile = useMobileProp(props);
         const [state,setState] = React.useState(atRest);
         const active = React.useRef(null);
@@ -4481,10 +4779,136 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         },[]);
         // The sibling stays at index 1 and the provider never changes type. Even
         // turning the theme off or entering mobile cannot replace host content.
-        return h(Conversation.Provider,{value:emit},look && !mobile && !focus ? h(Life,{hero:!!hero,look,state}) : null,children);
+        return h(Conversation.Provider,{value:emit},look && !mobile && !focus && scene !== 'waterline'
+          ? h(Life,{hero:!!hero,look,state,scene}) : null,children);
       }
 
-      function Sensor({look,sessionId,useSessionStatus}) {
+      // Only a move away from the bottom starts a hold. A growing transcript
+      // or a shrinking viewport can increase the gap without a reading gesture.
+      function useReading(rail, sessionId, active) {
+        const [reading, setReading] = React.useState(false);
+        React.useLayoutEffect(() => {
+          setReading(false);
+          if (!active) return;
+          const node = rail.current;
+          const pane = node?.closest('[data-conversation-content]');
+          const scroll = pane?.querySelector('[data-conversation-scroll]');
+          if (!scroll || pane.dataset.conversationVariant === 'embedded') return;
+          const win = node.ownerDocument.defaultView;
+          const reverse = win.getComputedStyle?.(scroll)?.flexDirection === 'column-reverse';
+          let last, held = false, armed = false;
+          function sample(event) {
+            const height = scroll.clientHeight, total = scroll.scrollHeight;
+            if (!height) { last = null; armed = false; return; }
+            const max = Math.max(0, total - height);
+            const top = Math.max(0, Math.min(max, reverse ? max + scroll.scrollTop : scroll.scrollTop));
+            const gap = max - top;
+            const stable = last && last.height === height && last.total === total;
+            if (gap <= 8) {
+              armed = true;
+              if (held) { held = false; setReading(false); }
+            } else if (event?.type === 'scroll' && stable && armed && !held && top < last.top && gap >= 40) {
+              held = true;
+              setReading(true);
+            }
+            last = {height,total,top};
+          }
+          const intent = e => {
+            // Passive wheel can already see the new scrollTop; keep the previous sample for scroll.
+            if (e.type === 'wheel') {
+              if (e.deltaY < 0) armed = true;
+              return;
+            }
+            armed = true;
+            sample();
+          };
+          sample();
+          scroll.addEventListener('scroll', sample, {passive:true});
+          scroll.addEventListener('wheel', intent, {passive:true});
+          scroll.addEventListener('pointerdown', intent, {passive:true});
+          const resize = win.ResizeObserver && new win.ResizeObserver(() => sample());
+          resize?.observe(scroll);
+          const flow = scroll.querySelector('[data-chat-flow]');
+          if (flow) resize?.observe(flow);
+          return () => {
+            resize?.disconnect();
+            scroll.removeEventListener('scroll', sample);
+            scroll.removeEventListener('wheel', intent);
+            scroll.removeEventListener('pointerdown', intent);
+          };
+        }, [active,sessionId]);
+        return active && reading;
+      }
+
+      function usePane(rail, token, sessionId, run, reading) {
+        const current = React.useRef({run,reading});
+        const refresh = React.useRef(null);
+        React.useLayoutEffect(() => {
+          current.current = {run,reading};
+          refresh.current?.();
+        }, [run,reading]);
+        React.useLayoutEffect(() => {
+          if (typeof studio.reportPane !== 'function') return;
+          const node = rail.current;
+          const card = node?.closest('[data-composer-card]');
+          const pane = node?.closest('[data-conversation-content]');
+          if (!card || !pane) { studio.reportPane(token,null); return; }
+          const doc = node.ownerDocument, win = doc.defaultView;
+          const scroll = pane.querySelector('[data-conversation-scroll]');
+          let previous, visible = true, alive = true;
+          function update() {
+            if (!alive) return;
+            let value = null;
+            if (visible && !doc.hidden && !pane.hidden && pane.getAttribute?.('aria-hidden') !== 'true'
+              && !card.hidden && card.getAttribute?.('aria-hidden') !== 'true'
+              && card.isConnected !== false && pane.dataset.conversationVariant !== 'embedded'
+              && card.checkVisibility?.({visibilityProperty:true,opacityProperty:true}) !== false) {
+              const {left,top,right,bottom} = card.getBoundingClientRect();
+              if (right > left && bottom > top && bottom > 0 && right > 0 && left < win.innerWidth && top < win.innerHeight) {
+                value = {...current.current,box:{left,top,right,bottom}};
+              }
+            }
+            const signature = JSON.stringify(value);
+            if (signature === previous) return;
+            previous = signature;
+            studio.reportPane(token,value);
+          }
+          refresh.current = update;
+          const resize = win.ResizeObserver && new win.ResizeObserver(update);
+          resize?.observe(card);
+          resize?.observe(pane);
+          const seat = card.closest?.('[data-composer-seat]');
+          if (seat) resize?.observe(seat);
+          const intersection = win.IntersectionObserver && new win.IntersectionObserver(entries => {
+            visible = entries[entries.length - 1]?.isIntersecting !== false;
+            update();
+          });
+          intersection?.observe(card);
+          const changes = win.MutationObserver && new win.MutationObserver(update);
+          changes?.observe(pane,{attributes:true,attributeFilter:['data-conversation-variant','hidden','aria-hidden','class']});
+          changes?.observe(card,{attributes:true,attributeFilter:['hidden','aria-hidden','class']});
+          const onLayout = e => {
+            if (e.target === card || e.target === seat || e.target === pane) update();
+          };
+          pane.addEventListener('transitionend',onLayout);
+          doc.addEventListener('visibilitychange',update);
+          win.addEventListener('resize',update);
+          scroll?.addEventListener('scrollend',update);
+          update();
+          return () => {
+            alive = false;
+            refresh.current = null;
+            resize?.disconnect(); intersection?.disconnect(); changes?.disconnect();
+            pane.removeEventListener('transitionend',onLayout);
+            doc.removeEventListener('visibilitychange',update);
+            win.removeEventListener('resize',update);
+            scroll?.removeEventListener('scrollend',update);
+            studio.reportPane(token,null);
+          };
+        }, [token,sessionId]);
+      }
+
+      function Sensor({look,sessionId,useSessionStatus,scene,t}) {
         const publish = React.useContext(Conversation);
         const status = useSessionStatus(rows => statusOf(rows.get(sessionId)));
         const [state,signal] = React.useReducer(evolve,atRest);
@@ -4492,14 +4916,16 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const rail = React.useRef(null);
         const token = React.useRef(null);
         if (!token.current) token.current = {};
-        const paused = useQuietPaused(rail, true);
+        const reading = useReading(rail,sessionId,scene === 'auto');
+        const paused = useQuietPaused(rail, true) || reading;
+        usePane(rail,token.current,sessionId,status,reading);
         React.useLayoutEffect(() => {
           publish?.({type:'connect',token:token.current,session:sessionId});
           return () => publish?.({type:'disconnect',token:token.current,session:sessionId});
         },[publish,sessionId]);
         React.useLayoutEffect(() => {
-          publish?.({type:'sync',token:token.current,session:sessionId,state});
-        },[publish,state,sessionId]);
+          publish?.({type:'sync',token:token.current,session:sessionId,state:{...state,reading}});
+        },[publish,state,sessionId,reading]);
         React.useLayoutEffect(() => { signal({type:'status',value:status}); },[status]);
         React.useEffect(() => {
           const {phase,pulse} = state;
@@ -4536,15 +4962,26 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         },[look.motion]);
         return h('span',{ref:rail,className:'lh-dw-seat','aria-hidden':true,'data-flow':look.motion,'data-phase':state.phase,
           'data-focus':String(state.focused),'data-hidden':String(paused),'data-paused':String(paused),style:{'--dw-water':look.colors.accent}},
-          tap > 0 && state.phase !== 'pause' && h('span',{key:tap,className:'lh-dw-wake'}),
-          h(Waterline,{look,phase:paused ? 'pause' : state.phase,pulse:state.pulse,focused:state.focused}));
+          tap > 0 && scene !== 'waterline' && state.phase !== 'pause' && h('span',{key:tap,className:'lh-dw-wake'}),
+          h(Waterline,{look,phase:paused ? 'pause' : state.phase,pulse:state.pulse,focused:state.focused}),
+          h('style',null,railGlass),
+          status === 'pause' && h('span',{className:'lh-dw-wait'},t?.('waitingAction')));
+      }
+
+      function PaneAnchor({sessionId}) {
+        const rail = React.useRef(null);
+        const token = React.useRef({});
+        usePane(rail,token.current,sessionId,'unknown',false);
+        return h('span',{ref:rail,hidden:true,'aria-hidden':true,style:{display:'none',pointerEvents:'none'}});
       }
 
       function Tide(props) {
-        const {look, focus} = useLook();
+        const {look, focus, geometryOnly, scene} = useLook();
         const mobile = useMobileProp(props);
-        if (mobile || focus) return null;
-        return look ? h(Sensor,{key:props.sessionId,sessionId:props.sessionId,useSessionStatus:props.useSessionStatus,look}) : null;
+        if (mobile) return null;
+        if (focus || !look) return geometryOnly && typeof studio.reportPane === 'function'
+          ? h(PaneAnchor,{key:props.sessionId,sessionId:props.sessionId}) : null;
+        return h(Sensor,{key:props.sessionId,sessionId:props.sessionId,useSessionStatus:props.useSessionStatus,look,scene,t:props.t});
       }
       return {Frame,Tide};
     }
@@ -4809,6 +5246,21 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     const MAX_SIZE = 72;
     const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
+    const orbMessages = {
+      zh: {
+        quickFocus:'专注', quickFocused:'专注中', quickDark:'深色', quickLight:'浅色',
+        quickFull:'灵动', quickCalm:'轻柔', quickOff:'静止', quickMore:'更多设置', quickBack:'返回',
+        quickHide:'隐藏', quickHidden:'悬浮球已隐藏', quickUndo:'撤销', quickFailed:'未能应用，请重试',
+        quickTheme:'外观', quickMotion:'动效', quickSavedFail:'仅本次生效，未保存', quickReadFail:'无法读取当前动效',
+      },
+      en: {
+        quickFocus:'Focus', quickFocused:'Focus on', quickDark:'Dark', quickLight:'Light',
+        quickFull:'Full', quickCalm:'Calm', quickOff:'Still', quickMore:'More settings', quickBack:'Back',
+        quickHide:'Hide', quickHidden:'Orb hidden', quickUndo:'Undo', quickFailed:'Could not apply. Try again.',
+        quickTheme:'Appearance', quickMotion:'Motion', quickSavedFail:'Applied for now, not saved', quickReadFail:'Cannot read current motion',
+      },
+    };
+
     // Position is a fraction of the available travel, not of the entire viewport.
     function orbPrefs(raw) {
       const value = (key, min, max) => Number.isFinite(raw?.[key])
@@ -4847,20 +5299,61 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       });
     }
 
-    function orbPanelBox(view, prefs) {
+    // Test the edges of the expanded obstacles, including corners formed by two
+    // different composers. Only the displayed coordinates change, never storage.
+    function clearSpace(view, rect, panes, gap, minTop, dock = false, scrollable = false) {
+      const boxes = panes.map(p => p.box).filter(b => b && b.right > b.left && b.bottom > b.top);
+      if (!boxes.length) return rect;
+      const { width, height } = rect;
+      const right = Math.max(gap, view.width - width - Math.max(gap, 16));
+      const bottom = view.height - gap;
+      const minHeight = scrollable ? Math.min(56, height) : height;
+      const xs = [rect.left, gap, right], ys = [rect.top, minTop, bottom - height];
+      for (const b of boxes) {
+        xs.push(b.left - width - 12, b.right + 12);
+        ys.push(b.top - height - 12, b.bottom + 12);
+      }
+      let best = rect, score = Infinity;
+      const tops = new Set(ys.map(y => clamp(y, minTop, bottom - minHeight)));
+      for (const left of new Set(xs.map(x => clamp(x, gap, right)))) for (const top of tops) {
+        let room = Math.min(height, bottom - top);
+        for (const b of boxes) {
+          if (left + width <= b.left - 12 || left >= b.right + 12 || top >= b.bottom + 12) continue;
+          room = Math.min(room, b.top - 12 - top);
+        }
+        if (room < minHeight) continue;
+        const cost = Math.hypot(left - rect.left, top - rect.top) + (height - room) * 2
+          + (dock && left !== rect.left ? view.height + view.width : 0);
+        if (cost < score) { best = { left, top, width, height: room }; score = cost; }
+        if (!cost) return best;
+      }
+      return best;
+    }
+
+    function displayOrb(view, prefs, panes = [], dock = false) {
+      const box = orbBox(view, prefs);
+      const gap = Math.min(16, (view.width - box.size) / 2, (view.height - box.size) / 2);
+      const rect = clearSpace(view, { ...box, width:box.size, height:box.size }, panes, gap,
+        box.top - prefs.y * box.dy, dock && orbDockEdge(prefs));
+      return { ...box, left: rect.left, top: rect.top };
+    }
+
+    function orbPanelBox(view, prefs, quick = false, panes = []) {
       // Reserve the largest button, so the sliders stay still while resizing it.
-      const box = orbBox(view, { ...prefs, size: MAX_SIZE });
+      const box = displayOrb(view, { ...prefs, size: MAX_SIZE }, panes, true);
       const gap = Math.min(12, view.width / 4, view.height / 4);
       const top = Math.min(44, view.height / 4);
-      const room = view.width - gap * 2;
+      const rightGap = panes.length ? Math.min(16, view.width / 4) : gap;
+      const room = view.width - gap - rightGap;
       const right = prefs.x < 0.5;
       const beside = right ? box.left + box.size + gap : box.left - gap;
-      const available = right ? view.width - gap - beside : beside - gap;
-      const width = Math.min(416, available >= 340 ? available : room);
-      const left = clamp(right ? beside : beside - width, gap, view.width - gap - width);
-      const maxHeight = Math.min(744, view.height - top - gap);
-      return { left, width, maxHeight,
-        top: clamp(box.top + box.size / 2 - maxHeight / 2, top, view.height - gap - maxHeight) };
+      const available = right ? view.width - rightGap - beside : beside - gap;
+      const width = Math.min(quick ? 280 : 416, available >= (quick ? 260 : 340) ? available : room);
+      const left = clamp(right ? beside : beside - width, gap, view.width - rightGap - width);
+      const height = Math.min(quick ? 248 : 744, view.height - top - gap);
+      const fit = clearSpace(view, { left, width, height,
+        top: clamp(box.top + box.size / 2 - height / 2, top, view.height - gap - height) }, panes, gap, top, false, true);
+      return { left: fit.left, width, maxHeight: fit.height, top: fit.top };
     }
 
     // Track the maximum excursion: returning to the starting point is still a drag.
@@ -4913,13 +5406,9 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
 
     function motionFor(studio, mode) {
       try {
-        const options = studio && typeof studio.options === 'function' ? studio.options(mode) : null;
-        const motion = options && typeof options.motion === 'string' ? options.motion : 'full';
-        if (motion === 'off' || motion === 'calm') return motion;
-      } catch {
-        /* Fall through to the default loop. */
-      }
-      return 'full';
+        const motion = studio?.options?.(mode)?.motion;
+        return ['full','calm','off'].includes(motion) ? motion : null;
+      } catch { return null; }
     }
 
     function orbMotion(studio) {
@@ -4928,7 +5417,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         if (!mode) return 'off';
         const { focus, orbVisible } = orbComfort(studio);
         if (focus || !orbVisible) return 'off';
-        return motionFor(studio, mode);
+        return motionFor(studio, mode) ?? 'full';
       } catch {
         return 'off';
       }
@@ -4962,7 +5451,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
 
     // Read the applied theme on setup and on visibility/motion changes, not every frame.
     // React tears this effect down and re-enters with the same clock on a studio revision.
-    function startOrbLoop({ canvas, drawPod, studio, doc, win, onPhase, onFail, orbSize,
+    function startOrbLoop({ canvas, drawPod, studio, doc, win, onPhase, onFail, orbSize, running,
       clock = { elapsed: 0, failed: false } }) {
       const media = win.matchMedia?.('(prefers-reduced-motion: reduce)');
       let blurred = doc.hasFocus?.() === false;
@@ -5017,7 +5506,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           report('static');
           return;
         }
-        rate = play.rate;
+        rate = play.rate * (running ? 1.18 : 1);
         if (raf !== null) return;
         try {
           paint();
@@ -5076,7 +5565,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     .lh-dw-pop .lh-dw-panel-dot-btn{height:30px;width:30px}
     .lh-dw-pop-head{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:4;padding:8px 10px 8px 16px;background:var(--dsw-alias-bg-layer-1);border-bottom:1px solid var(--dsw-alias-border-l2)}
     .lh-dw-pop-head strong{margin-right:auto;font-size:15px;font-weight:600}
-    .lh-dw-pop-action{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:34px;border:0;border-radius:9px;padding:0 8px;background:transparent;font:inherit;color:var(--dsw-alias-label-secondary);cursor:pointer}
+    .lh-dw-pop-action{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:36px;min-height:36px;border:0;border-radius:8px;padding:0 8px;background:transparent;font:inherit;color:var(--dsw-alias-label-secondary);cursor:pointer}
     .lh-dw-pop-action:is(:hover,[aria-expanded=true]){background:var(--dsw-alias-button-ghost-active-hover);color:var(--dsw-alias-label-primary)}
     .lh-dw-pop-action[aria-expanded=true] svg{transform:rotate(180deg)}
     .lh-dw-pop-tune{padding:10px 16px 8px;border-bottom:1px solid var(--dsw-alias-border-l2)}
@@ -5086,11 +5575,47 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     .lh-dw-pop-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--dsw-alias-label-secondary);font-size:12px}
     .lh-dw-pop-foot button{color:var(--dsw-alias-brand-primary);font-size:13px;flex:none}
     .lh-dw-pop .lh-dw-pop-error{color:var(--dsw-alias-state-error-primary);margin:8px 16px}
+    .lh-dw-orb[data-run=pause]{box-shadow:0 0 0 2px var(--dsw-alias-brand-primary)}
+    .lh-dw-ripple{position:absolute;inset:0;border:2px solid var(--dsw-alias-brand-primary);border-radius:50%;opacity:0;pointer-events:none}
+    .lh-dw-pop[data-compact]{border-radius:16px;box-shadow:0 8px 24px var(--dsw-alias-bg-mask-2)}
+    .lh-dw-pop:is([data-compact],[data-short]){scroll-padding:4px}
+    .lh-dw-quick{padding:8px 12px;display:grid;gap:8px;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
+    .lh-dw-quick-row{display:flex;gap:4px;align-items:center;justify-content:space-between}
+    .lh-dw-quick [data-quick=focus]{gap:8px;color:var(--dsw-alias-label-primary)}
+    .lh-dw-quick [data-quick=focus] svg{order:-1;flex:none}
+    .lh-dw-quick [data-quick=focus][aria-pressed=true] svg{fill:currentColor}
+    .lh-dw-quick-row[role=group]{position:relative;display:grid;gap:0;align-items:stretch;border:4px solid transparent;background:var(--dsw-alias-button-ghost-active-hover);border-radius:12px}
+    .lh-dw-quick-row[role=group] button{position:relative;padding:0 4px}
+    .lh-dw-quick-row[role=group] button:focus-visible{outline-offset:-2px}
+    .lh-dw-quick button[aria-pressed=true]{background:transparent;color:var(--dsw-alias-label-primary);font-weight:600}
+    .lh-dw-quick-float{position:absolute;inset:0 auto 0 0;pointer-events:none;border-radius:8px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 1px 4px var(--dsw-alias-bg-mask-2);color:var(--dsw-alias-brand-primary)}
+    .lh-dw-quick-float svg{position:absolute;bottom:2px;left:50%;transform:translateX(-50%)}
+    .lh-dw-undo button{color:var(--dsw-alias-brand-primary);font-weight:600}
+    .lh-dw-undo{right:20px;top:52px;max-width:calc(100vw - 32px);max-height:calc(100vh - 58px);padding:4px 6px 4px 14px;border-radius:12px;overflow-wrap:anywhere}
+    .lh-dw-pop-head{flex-wrap:wrap}
+    @media(max-width:340px){.lh-dw-quick-row{flex-wrap:wrap}}
+    @supports (background:color-mix(in srgb,Canvas 94%,transparent)) and (backdrop-filter:blur(12px)){
+     .lh-dw-pop[data-compact]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 94%,transparent);backdrop-filter:blur(12px);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent),0 8px 24px var(--dsw-alias-bg-mask-2)}
+     .lh-dw-pop[data-compact] .lh-dw-quick-float{background-image:radial-gradient(ellipse 22px 3px at 18px 0,color-mix(in srgb,currentColor 14%,transparent),transparent)}
+    }
+    @media (prefers-reduced-transparency:reduce){
+     .lh-dw-pop[data-compact]{background:var(--dsw-alias-bg-layer-1);backdrop-filter:none;box-shadow:0 8px 24px var(--dsw-alias-bg-mask-2)}
+     .lh-dw-pop[data-compact] .lh-dw-quick-float{background-image:none}
+    }
+    @media (forced-colors:active){
+     .lh-dw-pop[data-compact]{background:Canvas;backdrop-filter:none;box-shadow:none}
+     .lh-dw-quick-float{display:none}
+     .lh-dw-quick button[aria-pressed=true]{text-decoration:underline;text-underline-offset:4px}
+     .lh-dw-quick button:focus-visible{outline-color:Highlight}
+    }
     @media (prefers-reduced-motion:no-preference){
-     .lh-dw-orb{transition:transform 160ms ease-out}
-     .lh-dw-orb-art{transition:transform 140ms ease-out}
-     .lh-dw-orb:hover .lh-dw-orb-art{transform:scale(1.045)}
-     .lh-dw-orb:active .lh-dw-orb-art{transform:scale(.96)}
+     .lh-dw-pop:not([data-still]) .lh-dw-quick-float{transition:transform 180ms cubic-bezier(.22,1,.36,1)}
+     .lh-dw-pop[data-compact]:not([data-still]){transition:transform 160ms ease-out,opacity 160ms ease-out}
+     @starting-style{.lh-dw-pop[data-compact]:not([data-still]){opacity:0;transform:translateY(4px)}}
+     .lh-dw-orb:not([data-still]){transition:transform 160ms ease-out}
+     .lh-dw-orb:not([data-still]) .lh-dw-orb-art{transition:transform 140ms ease-out}
+     .lh-dw-orb:not([data-still]):hover .lh-dw-orb-art{transform:scale(1.045)}
+     .lh-dw-orb:not([data-still]):active .lh-dw-orb-art{transform:scale(.96)}
     }
     @media(max-height:240px){.lh-dw-pop-head{position:static}.lh-dw-pop{scroll-padding-top:0}}
     `;
@@ -5104,22 +5629,64 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round',
         strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d }));
 
-      // Gate the whole widget behind the theme state so an inactive theme or a
-      // hidden orb leaves no DOM, hit area, timers, listeners, or animation frames.
+      const empty = [];
+      const noop = () => {};
+      const subscribePanes = fn => studio?.subscribePanes?.(fn) ?? noop;
+      const snapshot = () => {
+        const panes = studio?.panes?.();
+        return Array.isArray(panes) ? panes : empty;
+      };
+      const revision = () => studio?.revision?.() ?? 0;
+      const subscribe = fn => studio?.subscribe?.(fn) ?? noop;
+
+      // Observe the visibility edge above OrbBody so every settings surface gets
+      // the same undo window, but an already hidden orb never shows it on mount.
       function Orb(props) {
-        const studioRevision = React.useSyncExternalStore(studio.subscribe, studio.revision);
-        let active = false;
-        try {
-          active = !!(studio && typeof studio.active === 'function' && studio.active());
-        } catch {
-          active = false;
-        }
+        const studioRevision = React.useSyncExternalStore(subscribe, revision);
+        let active;
+        try { active = studio?.active?.(); } catch { active = null; }
         const comfort = orbComfort(studio);
-        if (!active || !comfort.orbVisible) return null;
-        return h(OrbBody, { ...props, comfort, studioRevision });
+        const visible = !!active && comfort.orbVisible;
+        const previous = React.useRef(false);
+        const [undo, setUndo] = React.useState(false);
+        const [notice, setNotice] = React.useState('');
+        const restore = React.useRef(false);
+        const t = key => props.t?.(key) || fallback?.[key] || orbMessages.zh[key];
+        React.useLayoutEffect(() => {
+          setUndo(!!active && !visible && previous.current);
+          previous.current = visible;
+          if (!active) setNotice('');
+        }, [visible, !!active]);
+        React.useEffect(() => {
+          if (!undo && !notice) return;
+          const timer = setTimeout(() => { setUndo(false); setNotice(''); }, 6000);
+          return () => clearTimeout(timer);
+        }, [undo, visible, !!notice && !undo]);
+        function changeVisibility(show) {
+          let result;
+          try { result = studio.setComfort({ orbVisible: show }); } catch { /* show failure */ }
+          if (show && result?.ok) restore.current = true;
+          setNotice(!result?.ok ? 'quickFailed' : result.saved === false ? 'quickSavedFail' : '');
+        }
+        if (!active) return null;
+        if (visible) return h(OrbBody, { t, comfort, studioRevision, active, changeVisibility, restore, notice });
+        if (!undo) return null;
+        return h(React.Fragment, null, h('style', null, CSS),
+          h('div', { className:'lh-dw-pop lh-dw-undo', role:'status' },
+            t('quickHidden'), notice && ` · ${t(notice)}`,
+            h('button', { type:'button', className:'lh-dw-pop-action', 'data-quick':'undo',
+              onClick: () => changeVisibility(true) }, t('quickUndo'))));
       }
 
-      function OrbBody({ t = key => fallback[key], comfort, studioRevision }) {
+      function OrbBody({ t, comfort, studioRevision, active, changeVisibility, restore, notice }) {
+        const panes = React.useSyncExternalStore(subscribePanes, snapshot);
+        const run = panes.length === 1 ? panes[0].run : 'unknown';
+        const paneId = panes.length === 1 ? panes[0].id : undefined;
+        const running = run === 'running';
+        const lastRun = React.useRef(null);
+        const ripple = React.useRef(null);
+        const [more, setMore] = React.useState(false);
+        const [problem, setProblem] = React.useState('');
         const [prefs, setPrefs] = React.useState(() => loadOrb(storage));
         const [view, setView] = React.useState(viewport);
         const [open, setOpen] = React.useState(false);
@@ -5139,18 +5706,38 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const ignoreClick = React.useRef(false);
         const canvasRef = React.useRef(null);
         const clockRef = React.useRef({ elapsed: 0, failed: false });
-        const box = orbBox(view, prefs);
+        const origin = orbBox(view, prefs);
+        const box = dragging ? origin : displayOrb(view, prefs, panes, comfort.dock);
+        const displayed = offsetOrb(prefs, origin, box.left - origin.left, box.top - origin.top);
         const id = React.useId();
         const focus = comfort.focus;
         const dock = comfort.dock;
-        const edge = dock ? orbDockEdge(prefs) : null;
+        const edge = dock && box.left === origin.left ? orbDockEdge(prefs) : null;
         const docked = !!edge;
         const tucked = collapsed && docked;
         const margin = edge === 'left' ? box.left : view.width - box.left - box.size;
         const shift = margin + Math.max(0, Math.min(box.size * ORB_TUCK_PERCENT / 100, box.size - 24));
         // Press starts drag tracking immediately; keep the button itself as the hit target.
-        const bridge = docked && hovered === edge && !tucked;
-        const still = focus || tucked;
+        const reserveRight = edge === 'right' && panes.length > 0;
+        const bridge = docked && hovered === edge && !tucked && !reserveRight;
+        const still = focus || tucked || panes.some(p => p.reading);
+
+        React.useLayoutEffect(() => {
+          if (restore.current) trigger.current?.focus({ preventScroll:true });
+          restore.current = false;
+        }, []);
+
+        React.useLayoutEffect(() => {
+          const previous = lastRun.current;
+          const live = !still && phase === 'ready' && orbMotion(studio) !== 'off';
+          // Keep the identity in a record: undefined is a valid legacy single-pane id.
+          lastRun.current = live && running ? { paneId } : null;
+          if (!live || run !== 'idle' || !previous || previous.paneId !== paneId) return;
+          const animation = ripple.current?.animate?.([
+            { opacity:.65, transform:'scale(.94)' }, { opacity:0, transform:'scale(1.55)' },
+          ], { duration:620, easing:'ease-out', iterations:1 });
+          return () => animation?.cancel();
+        }, [run, paneId, still, phase]);
 
         function commit(next) {
           setPrefs(next);
@@ -5168,6 +5755,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             + (result.saved === false ? ` · ${t('orbUnsaved')}` : '');
           setAnnouncement(text);
           setFeedback(text);
+          setProblem(!result?.ok || result.saved === false ? text : '');
+        }
+
+        function applyQuick(mode, motion) {
+          let result;
+          try { result = motion ? Bundle.quickApply(mode, motion) : Bundle.quickApply(mode); }
+          catch { /* show failure without touching the editor draft */ }
+          setProblem(!result?.ok ? t('quickFailed') : result.saved === false ? t('quickSavedFail') : '');
         }
 
         React.useEffect(() => {
@@ -5178,6 +5773,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
 
         function close(restoreFocus) {
           setOpen(false);
+          setMore(false);
+          setProblem('');
           setTune(false);
           setTipDismissed(true);
           if (restoreFocus) trigger.current?.focus({ preventScroll: true });
@@ -5217,10 +5814,10 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           if (!win) return undefined;
           const runner = startOrbLoop({
             canvas, drawPod, studio, doc, win, clock: clockRef.current, orbSize: box.size,
-            onPhase: setPhase,
+            onPhase: setPhase, running,
           });
           return () => runner.dispose();
-        }, [studioRevision, still, box.size]);
+        }, [studioRevision, still, box.size, running]);
 
         React.useLayoutEffect(() => {
           if (!open) return;
@@ -5230,11 +5827,20 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             if (!element.contains(e.target) && !trigger.current?.contains(e.target)) close(false);
           };
           const escape = (e) => {
-            if (e.key !== 'Escape' || e.isComposing) return;
+            if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
             e.preventDefault();
-            e.stopPropagation();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+            else e.stopPropagation();
+            if (e.repeat) return;
+            // Both holds share the panel's cancel handler; pointer capture need not move focus.
+            const held = more && element.querySelector('.lh-dw-panel-compare[aria-pressed="true"]');
+            if (held) {
+              held.dispatchEvent(new doc.defaultView.Event('pointercancel', { bubbles: true }));
+              return;
+            }
             close(true);
           };
+          element.scrollTop = 0;
           element.focus({ preventScroll: true });
           doc.addEventListener('pointerdown', outside, true);
           doc.addEventListener('focusin', outside, true);
@@ -5244,15 +5850,16 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             doc.removeEventListener('focusin', outside, true);
             doc.removeEventListener('keydown', escape, true);
           };
-        }, [open]);
+        }, [open, more]);
 
         function begin(e) {
           if (e.button !== 0 || !e.isPrimary || gesture.current) return;
           wake();
+          setPrefs(displayed);
           setDragging(true);
           const node = e.currentTarget;
           const pid = e.pointerId;
-          const track = orbGesture(e, prefs, box);
+          const track = orbGesture(e, displayed, box);
           ignoreClick.current = false;
           // Window listeners also cover a browser declining pointer capture.
           function dispose() {
@@ -5283,6 +5890,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             if (!next) return;
             dispose();
             setDragging(false);
+            if (!next.moved) setPrefs(prefs);
             if (next.moved) {
               ignoreClick.current = true;
               if (open) close(false);
@@ -5322,7 +5930,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           e.preventDefault();
           e.stopPropagation();
           wake();
-          const next = offsetOrb(prefs, box, ...delta);
+          const next = offsetOrb(displayed, box, ...delta);
           commit(next);
           setAnnouncement(`${t('orbX')} ${Math.round(next.x * 100)}%, ${t('orbY')} ${Math.round(next.y * 100)}%`);
         }
@@ -5335,13 +5943,49 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             h('span', { 'aria-hidden': true }, text));
         }
 
+        const pop = open && orbPanelBox(view, prefs, !more, panes);
+        const motion = open && !more ? motionFor(studio, active) : null;
+        const short = open && (pop.maxHeight < 240 || pop.width < 400);
         const action = { type: 'button', className: 'lh-dw-pop-action' };
+        const closeButton = h('button', { ...action, 'aria-label': t('orbClose'), title: t('orbClose'),
+          onClick: () => close(true) }, glyph('M3.5 3.5l9 9m0-9l-9 9'));
+        function quickButton(name, onClick, pressed, label) {
+          return h('button', { ...action, key:name, 'data-quick':name, 'aria-pressed':pressed, onClick },
+            label || t('quick' + name[0].toUpperCase() + name.slice(1)),
+            name === 'focus' && glyph('M13.6 10.1A6 6 0 0 1 5.9 2.4a6 6 0 1 0 7.7 7.7Z'),
+            name === 'more' && h('span', {'aria-hidden':true}, '›'));
+        }
+        function group(label, choices, selected, apply) {
+          const index = choices.indexOf(selected);
+          return h('div', { className:'lh-dw-quick-row', role:'group', 'aria-label':t(label),
+            style:{gridTemplateColumns:`repeat(${choices.length},minmax(36px,1fr))`} },
+            index >= 0 && h('span', { className:'lh-dw-quick-float', 'aria-hidden':true,
+              style:{width:`${100/choices.length}%`,transform:`translateX(${index*100}%)`} },
+              h('svg', { width:28, height:6, viewBox:'0 0 28 6', 'aria-hidden':true },
+                h('path', { d:'M1 2Q12 7 22 2', fill:'none', stroke:'currentColor', strokeWidth:1.5, strokeLinecap:'round' }),
+                h('circle', { cx:26, cy:1.5, r:1, fill:'currentColor' }))),
+            choices.map(name => quickButton(name, () => apply(name), selected === name)));
+        }
+        function quickPanel() {
+          const warning = problem || (notice && t(notice)) || (!motion && t('quickReadFail'));
+          return h('div', { className:'lh-dw-quick' },
+            h('div', { className:'lh-dw-quick-row' },
+              quickButton('focus', toggleFocus, focus, focus ? t('quickFocused') : t('quickFocus')), closeButton),
+            group('quickTheme', ['dark','light'], active, mode => applyQuick(mode)),
+            group('quickMotion', ['full','calm','off'], motion, value => applyQuick(active, value)),
+            h('div', { className:'lh-dw-quick-row' }, quickButton('more', () => setMore(true)),
+              quickButton('hide', () => changeVisibility(false))),
+            warning && h('div', { role:'status', className:'lh-dw-pop-error' }, warning));
+        }
         return h(React.Fragment, null, h('style', null, CSS),
           h('button', { type: 'button', className: 'lh-dw-orb', ref: trigger,
             style: { left: box.left, top: box.top, width: box.size, height: box.size,
               '--orb-wake-margin': bridge ? `${margin}px` : undefined,
               borderRadius: bridge ? (edge === 'left' ? '0 50% 50% 0' : '50% 0 0 50%') : undefined,
-              transform: tucked ? `translateX(${edge === 'left' ? -shift : shift}px)` : undefined },
+              clipPath: tucked && reserveRight ? `inset(0 ${shift - margin}px 0 0)` : undefined,
+              transform: tucked ? `translateX(${edge === 'left' ? -shift : reserveRight ? shift - margin : shift}px)` : undefined },
+            'data-run': run,
+            'data-still': still || phase !== 'ready' ? 'true' : undefined,
             'data-docked': edge || undefined,
             'data-wake-edge': bridge ? edge : undefined,
             'data-collapsed': tucked ? 'true' : undefined,
@@ -5391,36 +6035,41 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             h('canvas', { ref: canvasRef, className: 'lh-dw-orb-canvas',
               width: ORB_CANVAS_PX, height: ORB_CANVAS_PX, 'aria-hidden': true,
               style: { display: phase === 'ready' ? 'block' : 'none' } })),
-          feedback ? h('span', { className: 'lh-dw-orb-tip', 'aria-hidden': true,
-            style: { visibility: 'visible', [prefs.x < .5 ? 'left' : 'right']: 'calc(100% + 8px)' } }, feedback)
+          h('span', { ref:ripple, className:'lh-dw-ripple', 'aria-hidden':true }),
+          !open && (feedback || notice) ? h('span', { className: 'lh-dw-orb-tip', 'aria-hidden': true,
+            style: { visibility: 'visible', [prefs.x < .5 ? 'left' : 'right']: 'calc(100% + 8px)' } }, feedback || t(notice))
           : !open && !tipDismissed && h('span', { className: 'lh-dw-orb-tip', 'aria-hidden': true,
             style: { [prefs.x < .5 ? 'left' : 'right']: 'calc(100% + 8px)' } },
             h('span', null, t('orbKeys')), h('span', null, t('orbHover')))),
           h('span', { className: 'lh-dw-orb-position', role: 'status', 'aria-atomic': true }, announcement),
           open && h('section', { className: 'lh-dw-pop', id, role: 'dialog', 'aria-label': t('title'),
-            ref: panel, tabIndex: -1, style: orbPanelBox(view, prefs),
+            ref: panel, tabIndex: -1, style: {...pop, overflowY:'auto'}, 'data-short': short ? 'true' : undefined,
+            'data-compact': !more ? 'true' : undefined,
+            'data-still': still || phase !== 'ready' || !motion || motion === 'off' ? 'true' : undefined,
             onKeyDown: e => e.stopPropagation(), onClick: e => e.stopPropagation() },
-            h('div', { className: 'lh-dw-pop-head' }, h('strong', null, t('title')),
+            !more ? quickPanel() : h(React.Fragment, null,
+            h('div', { className: 'lh-dw-pop-head', style:{position:short ? 'static' : undefined} }, quickButton('back', () => setMore(false)),
+              h('strong', null, t('title')),
               h('button', { ...action, 'aria-expanded': tune, onClick: () => {
                 panel.current.scrollTop = 0;
                 setTune(!tune);
               } }, t('orbOptions'), glyph('M4 6l4 4 4-4')),
-              h('button', { ...action, 'aria-label': t('orbClose'), title: t('orbClose'),
-                onClick: () => close(true) }, glyph('M3.5 3.5l9 9m0-9l-9 9'))),
+              closeButton),
             tune && h('div', { className: 'lh-dw-pop-tune' },
               slider('size', 'orbSize', 44, MAX_SIZE, ' px'), slider('opacity', 'orbOpacity', 40, 100, '%'),
               h('div', { className: 'lh-dw-pop-foot' }, t('orbInstant'),
                 h('button', { ...action, onClick: () => commit({ ...prefs, x: DEFAULT.x, y: DEFAULT.y }) }, t('orbReset')))),
             unsaved && h('p', { role: 'status', className: 'lh-dw-pop-error' }, t('orbUnsaved')),
-            h(Bundle, { compact: true, t })));
+            h(Bundle, { compact: true, t }))));
       }
 
       return Orb;
     }
-    return { orbPrefs, loadOrb, saveOrb, orbBox, offsetOrb, orbPanelBox, orbGesture, ORB_CANVAS_PX, ORB_FPS, ORB_FRAME_MS, ORB_CALM_RATE, ORB_CLIP_RADIUS, ORB_DOCK_IDLE_MS, ORB_TUCK_PERCENT, orbComfort, snapOrb, orbDockEdge, orbMotion, orbPlayback, drawOrbFrame, startOrbLoop, makeOrb };
+    return { orbMessages, orbPrefs, loadOrb, saveOrb, orbBox, offsetOrb, displayOrb, orbPanelBox, orbGesture, ORB_CANVAS_PX, ORB_FPS, ORB_FRAME_MS, ORB_CALM_RATE, ORB_CLIP_RADIUS, ORB_DOCK_IDLE_MS, ORB_TUCK_PERCENT, orbComfort, snapOrb, orbDockEdge, orbMotion, orbPlayback, drawOrbFrame, startOrbLoop, makeOrb };
   })();
   return { ...core, ...stage, ...panel, ...live, ...waterline, ...pod, ...orb };
 })();
+    const panelMessages = messages;
     return {
       inject: ['slots', 'locale', 'theme', 'configForms', 'uiSession.sessionStatus'],
       apply(ctx) {
@@ -5429,6 +6078,11 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           navigator: typeof navigator === 'undefined' ? null : navigator,
         })) return;
         const ns = 'lihao.deepWhale';
+        const extra = typeof orbMessages !== 'undefined' ? orbMessages : {};
+        const messages = {
+          zh: { ...panelMessages.zh, ...extra.zh },
+          en: { ...panelMessages.en, ...extra.en },
+        };
         ctx.effect(
           () => ctx.locale.register(ns, messages),
           'lihao.deepWhale.locale',
@@ -5481,14 +6135,15 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
               ctx.slots.register(
                 {
                   name: 'conversation.input.overlay',
-                  id: 'lihao-deep-whale-tide-1.5.0-quiet-r1',
+                  id: 'lihao-deep-whale-tide-1.6.0-tides-r1',
+                  locale: ns,
                 },
                 Tide,
               ),
             );
             ctx.slots.inject('shell.overlay', () =>
               ctx.slots.register(
-                { name: 'shell.overlay', id: 'lihao-deep-whale-orb-1.5.0-quiet-r1', locale: ns },
+                { name: 'shell.overlay', id: 'lihao-deep-whale-orb-1.6.0-tides-r1', locale: ns },
                 Orb,
               ),
             );
