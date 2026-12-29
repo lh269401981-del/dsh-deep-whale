@@ -5,8 +5,8 @@
     "zh": "深鲸"
   },
   "description": {
-    "en": "Three little whales swim inside a sky-blue orb. Drag it to move it, or click to adjust this light and dark desktop theme. A giant whale glides behind chats, speeds up on send and fades behind long messages. Tap open water for ripples. Choose gentle or still motion, or restore the original look. Settings stay on this device. The plugin never reads chat text or makes network requests.",
-    "zh": "深浅双色桌面主题。三只小鲸在浅蓝悬浮球里结伴游动，拖动可换位置，点击可调主题。聊天区背后的巨鲸会随发送加速，长文时淡出，点空白水域泛起涟漪。支持轻柔、静止和恢复原外观。设置仅存本机，不读聊天正文，不联网。"
+    "en": "Quiet Sea 1.5.0 adds separate light and dark drafts, undo and built-in previews. Apply the desktop theme to show the orb. Dock it at an edge or Shift-click for Focus: colors and a still orb. Preferences stay local. No chat text is read and no network requests are made.",
+    "zh": "静海 1.5.0 桌面主题：深浅色独立草稿，可撤销，用内置示例预览。应用后显示悬浮球，贴边闲置时自动收起一半。按住 Shift 点击球切换专注，只留配色与静止球。偏好仅存本机，不读聊天正文，不联网。"
   },
   "plugins": [
     {
@@ -16,14 +16,26 @@
         "zh": "深鲸"
       },
       "description": {
-        "en": "Three little whales swim inside a sky-blue orb. Drag it to move it, or click to adjust this light and dark desktop theme. A giant whale glides behind chats, speeds up on send and fades behind long messages. Tap open water for ripples. Choose gentle or still motion, or restore the original look. Settings stay on this device. The plugin never reads chat text or makes network requests.",
-        "zh": "深浅双色桌面主题。三只小鲸在浅蓝悬浮球里结伴游动，拖动可换位置，点击可调主题。聊天区背后的巨鲸会随发送加速，长文时淡出，点空白水域泛起涟漪。支持轻柔、静止和恢复原外观。设置仅存本机，不读聊天正文，不联网。"
+        "en": "Quiet Sea 1.5.0 adds separate light and dark drafts, undo and built-in previews. Apply the desktop theme to show the orb. Dock it at an edge or Shift-click for Focus: colors and a still orb. Preferences stay local. No chat text is read and no network requests are made.",
+        "zh": "静海 1.5.0 桌面主题：深浅色独立草稿，可撤销，用内置示例预览。应用后显示悬浮球，贴边闲置时自动收起一半。按住 Shift 点击球切换专注，只留配色与静止球。偏好仅存本机，不读聊天正文，不联网。"
       },
       "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNiIgaGVpZ2h0PSIzNiIgdmlld0JveD0iMCAwIDM2IDM2Ij4KICA8cGF0aCBkPSJNNC41IDIxLjZjMi4zLTYuNCA5LjItMTAuMSAxNS44LTggMi44LjkgNS4xIDIuOCA2LjQgNS40IDEuNC0uNSAyLjgtMS42IDMuOC0zLjEuOCAzLjItLjMgNi4zLTIuOCA4LjUtMy4xIDIuOC04LjMgMy42LTEzLjEgMi4yLTMuNy0xLjEtNy4xLTMtMTAuMS01eiIgZmlsbD0iIzI1NjNFQiIvPgogIDxwYXRoIGQ9Ik0xMS44IDI0LjZjNC4xIDEuNSA4LjYgMS40IDEyLjQtLjMiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzkzQzVGRCIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgogIDxjaXJjbGUgY3g9IjEzLjIiIGN5PSIxOS44IiByPSIxIiBmaWxsPSIjRUZGNkZGIi8+CiAgPHBhdGggZD0iTTE3LjggMTEuNmMuMS0yIC45LTMuNSAyLjQtNC43TTE3LjggMTEuNmMtMS4xLTEuNS0yLjUtMi4zLTQuMi0yLjUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzYwQTVGQSIgc3Ryb2tlLXdpZHRoPSIxLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K",
       "repository": {
         "url": "https://github.com/lh269401981-del/dsh-deep-whale"
       },
       "versions": [
+        {
+          "version": "1.5.0",
+          "publishTimestamp": 1798511742,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lh269401981-del/dsh-deep-whale",
+            "commit": "5c6403ee66980f6ebe97037eb32212a281ddfe8d"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.5 || ^0.4.0-rc.1"
+          }
+        },
         {
           "version": "1.4.0",
           "publishTimestamp": 1798466537,
