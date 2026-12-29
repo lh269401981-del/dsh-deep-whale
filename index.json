@@ -5,8 +5,8 @@
     "zh": "深鲸"
   },
   "description": {
-    "zh": "鲸息 1.8.0 · 仅限桌面。暗色自动模式下，巨鲸常驻首页与对话，尾旁六鱼各游。侧栏选中项更醒目。可选额度联动默认关闭，需另装 dsh-quota。",
-    "en": "Whale Breath 1.8.0 · Desktop only. In dark Auto mode, the whale stays in view on Home and in chat, with six fish swimming by its tail. Sidebar selection is clearer. Optional quota tracking is off by default and requires dsh-quota."
+    "zh": "鲸息 1.8.1 · 仅限桌面。去掉会话标题前的装饰，保留原生状态标记。浅色原画中的六条小鱼也会各自游动、摆尾。可选额度联动默认关闭，需另装并启用 dsh-quota。",
+    "en": "Whale Breath 1.8.1 · Desktop only. Chat titles lose their decorations but keep native status indicators. The six fish in the original light artwork now swim and flick their tails independently, too. Optional quota tracking is off by default and requires dsh-quota."
   },
   "plugins": [
     {
@@ -16,14 +16,26 @@
         "zh": "深鲸"
       },
       "description": {
-        "zh": "鲸息 1.8.0 · 仅限桌面。暗色自动模式下，巨鲸常驻首页与对话，尾旁六鱼各游。侧栏选中项更醒目。可选额度联动默认关闭，需另装 dsh-quota。",
-        "en": "Whale Breath 1.8.0 · Desktop only. In dark Auto mode, the whale stays in view on Home and in chat, with six fish swimming by its tail. Sidebar selection is clearer. Optional quota tracking is off by default and requires dsh-quota."
+        "zh": "鲸息 1.8.1 · 仅限桌面。去掉会话标题前的装饰，保留原生状态标记。浅色原画中的六条小鱼也会各自游动、摆尾。可选额度联动默认关闭，需另装并启用 dsh-quota。",
+        "en": "Whale Breath 1.8.1 · Desktop only. Chat titles lose their decorations but keep native status indicators. The six fish in the original light artwork now swim and flick their tails independently, too. Optional quota tracking is off by default and requires dsh-quota."
       },
       "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNiIgaGVpZ2h0PSIzNiIgdmlld0JveD0iMCAwIDM2IDM2Ij4KICA8cGF0aCBkPSJNNC41IDIxLjZjMi4zLTYuNCA5LjItMTAuMSAxNS44LTggMi44LjkgNS4xIDIuOCA2LjQgNS40IDEuNC0uNSAyLjgtMS42IDMuOC0zLjEuOCAzLjItLjMgNi4zLTIuOCA4LjUtMy4xIDIuOC04LjMgMy42LTEzLjEgMi4yLTMuNy0xLjEtNy4xLTMtMTAuMS01eiIgZmlsbD0iIzI1NjNFQiIvPgogIDxwYXRoIGQ9Ik0xMS44IDI0LjZjNC4xIDEuNSA4LjYgMS40IDEyLjQtLjMiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzkzQzVGRCIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgogIDxjaXJjbGUgY3g9IjEzLjIiIGN5PSIxOS44IiByPSIxIiBmaWxsPSIjRUZGNkZGIi8+CiAgPHBhdGggZD0iTTE3LjggMTEuNmMuMS0yIC45LTMuNSAyLjQtNC43TTE3LjggMTEuNmMtMS4xLTEuNS0yLjUtMi4zLTQuMi0yLjUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzYwQTVGQSIgc3Ryb2tlLXdpZHRoPSIxLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K",
       "repository": {
         "url": "https://github.com/lh269401981-del/dsh-deep-whale"
       },
       "versions": [
+        {
+          "version": "1.8.1",
+          "publishTimestamp": 1798542792,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lh269401981-del/dsh-deep-whale",
+            "commit": "d4d67a73c08f9b4d3490d9466dee3eb106494000"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.5 || ^0.4.0-rc.1"
+          }
+        },
         {
           "version": "1.8.0",
           "publishTimestamp": 1798539182,
