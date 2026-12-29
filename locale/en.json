@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Deep Whale · Tides",
-    "description": "A desktop ocean theme. The whale rests while you scroll back to read. Choose “Waterline only” to keep just the waterline in the input box. In Settings → General → Deep Whale, choose Apply Deep Whale, then click the orb for appearance, motion and Focus. Preferences stay local. Chat text is never read."
+    "title": "Deep Whale · Tide Gauge",
+    "description": "Desktop ocean theme. Third-party orbs are unaffected. Settings → General → Deep Whale → Apply Deep Whale, then click the whale orb → Quota. Only opt-in enables same-origin snapshot reads from the optional dsh-quota plugin. Balance is hidden by default. That plugin contacts the platform for manual refreshes and handles background refresh independently. Deep Whale collects no keys or chats and works without a quota source."
   }
 }

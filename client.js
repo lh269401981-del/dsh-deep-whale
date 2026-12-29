@@ -880,7 +880,7 @@ const createSwimmer = /* Deep-sea H5 giant whale swimmer. Native Canvas2D, no de
     return api;
   };
 })();
-const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, drawPod, orbMessages, orbPrefs, loadOrb, saveOrb, orbBox, offsetOrb, displayOrb, orbPanelBox, orbGesture, ORB_CANVAS_PX, ORB_FPS, ORB_FRAME_MS, ORB_CALM_RATE, ORB_CLIP_RADIUS, ORB_DOCK_IDLE_MS, ORB_TUCK_PERCENT, orbComfort, snapOrb, orbDockEdge, orbMotion, orbPlayback, drawOrbFrame, startOrbLoop, makeOrb } = (() => {
+const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, drawPod, levelData, makeLevels, levelMessages, makeLevelUI, orbMessages, orbPrefs, loadOrb, saveOrb, orbBox, offsetOrb, displayOrb, orbPanelBox, orbGesture, ORB_CANVAS_PX, ORB_FPS, ORB_FRAME_MS, ORB_CALM_RATE, ORB_CLIP_RADIUS, ORB_DOCK_IDLE_MS, ORB_TUCK_PERCENT, orbComfort, snapOrb, orbDockEdge, orbMotion, orbPlayback, drawOrbFrame, startOrbLoop, makeOrb } = (() => {
   const core = (() => {
     const STORAGE_KEY = '@lihao/dsh-deep-whale:v1';
     const COMFORT_KEY = '@lihao/dsh-deep-whale:comfort:v1';
@@ -2314,7 +2314,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           h('canvas', {
             ref: canvasRef,
             className: 'lh-dw-swimmer',
-            'data-build': '1.6.0-tides-r1',
+            'data-build': '1.7.0-level-r1',
             'aria-hidden': 'true',
             style: {
               position: 'absolute',
@@ -2414,7 +2414,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         sampleHomeTitle: '欢迎回来，今天聊什么？',
         sampleChatUser: '几点去看海？',
         sampleChatReply: '傍晚吧，正好赶上日落。',
-        sampleLongTitle: '潮汐观察笔记',
+        sampleLongTitle: '潮位观察笔记',
         sampleLongBody: '退潮后，礁石慢慢露出水面。',
         sampleCode: 'const tide = "low";',
         focusHint: '专注模式仅保留配色，关闭后可试演。',
@@ -2435,10 +2435,10 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         comfortDockOn: '吸边与闲置半收已开启',
         comfortDockOff: '吸边与闲置半收已关闭',
         comfortFailed: '静海设置失败，请稍后重试。',
-        versionLabel: 'v1.6.0 潮汐',
+        versionLabel: 'v1.7.0 潮位',
         changelogShow: '更新日志',
         changelogHide: '收起日志',
-        changelogBody: '潮汐：三个场景都能试演输入框水线。应用深鲸后，按住对比当前外观，松开回到草稿。悬浮球快捷入口可直接切换明暗和动效。仅随插件提供，不联网检查更新。',
+        changelogBody: '潮位：应用深鲸后，单击鲸球 → 额度。默认关闭，手动开启后才读取可选插件 dsh-quota 的同源快照。余额默认隐藏。手动刷新由该插件向平台请求，其后台刷新独立运行。没有数据源也能使用主题。',
         viewReleases: '查看公开版本 ↗',
       },
       en: {
@@ -2542,10 +2542,10 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         comfortDockOn: 'Edge docking and idle tuck on',
         comfortDockOff: 'Edge docking and idle tuck off',
         comfortFailed: 'Could not update Quiet Sea settings. Try again in a moment.',
-        versionLabel: 'v1.6.0 Tides',
+        versionLabel: 'v1.7.0 Tide Gauge',
         changelogShow: 'Changelog',
         changelogHide: 'Hide changelog',
-        changelogBody: 'Tides: rehearse the composer waterline in all three scenes. After applying Deep Whale, hold to compare and release to return to your draft. Orb shortcuts switch appearance and motion. No network update checks.',
+        changelogBody: 'Tide Gauge: apply Deep Whale, then click the orb → Quota. Off by default. Enable it to read same-origin snapshots from the optional dsh-quota plugin. Balance is hidden by default. That plugin contacts the platform for manual refreshes and runs its own background refresh independently. The theme works without it.',
         viewReleases: 'View public releases ↗',
       },
     };
@@ -5240,6 +5240,574 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     }
     return { drawPod };
   })();
+  const levelDataModule = (() => {
+    function levelData(raw, selection, now = Date.now()) {
+      const text = v => typeof v === 'string' ? v.trim() : '';
+      const array = v => Array.isArray(v) ? v : [];
+      const finite = Number.isFinite;
+      function time(v) {
+        if (typeof v !== 'string' || !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(v)) return null;
+        const ms = Date.parse(v), date = v.slice(0, 10);
+        return finite(ms) && new Date(date).toISOString().startsWith(date) ? ms : null;
+      }
+      const at = time(raw?.refreshedAt);
+      const interval = raw?.refreshIntervalMinutes;
+      const ttl = Math.max(15, finite(interval) ? interval * 3 : 0) * 60000;
+      const stale = at === null || !finite(now) || now < at || !finite(ttl) || now - at >= ttl;
+
+      const names = new Map(Object.entries({
+        deepseek: 'DeepSeek', 'opencode-go': 'OpenCode Go', kimi: 'Kimi Code', codex: 'Codex',
+        zhipu: '智谱 Coding Plan', zai: 'Z.AI Coding', moonshot: 'Moonshot', openrouter: 'OpenRouter',
+        siliconflow: 'SiliconFlow', 'siliconflow-cn': 'SiliconFlow CN', minimax: 'MiniMax Coding',
+        'minimax-cn': 'MiniMax Coding CN', stepfun: 'StepFun', ollama: 'Ollama', deepinfra: 'DeepInfra',
+        venice: 'Venice', neuralwatt: 'NeuralWatt', opendesign: 'OpenDesign', agy: '反重力',
+        'openai-admin': 'OpenAI Platform', 'anthropic-admin': 'Anthropic Claude', bigmodel: '智谱 BigModel',
+        qianwen: '通义千问', scnet: '超算互联网', tokenrouter: 'TokenRouter', volcark: '火山方舟', xai: 'xAI'
+      }));
+      const aliases = new Map(Object.entries({
+        'openai-codex': 'codex', 'kimi-code': 'kimi', 'kimi-coding': 'kimi', 'opencode-go': 'opencode-go',
+        glm: 'zhipu', qwen: 'qianwen', dashscope: 'qianwen', ark: 'volcark', antigravity: 'agy'
+      }));
+      function platform(id) {
+        const key = text(id).toLowerCase();
+        return aliases.get(key) ?? (names.has(key) ? key : '');
+      }
+      const providers = array(raw?.providers).filter(p => text(p?.id));
+      const base = p => platform(p.id.split('#', 1)[0]);
+      function match() {
+        // Model names also occur on proxies. Never use them to infer a provider.
+        const provider = text((selection ?? raw?.currentModel)?.provider);
+        const target = platform(provider) || (!provider && selection == null
+          ? platform(text(raw?.currentModel?.platform).split('#', 1)[0]) : '');
+        const refs = raw?.providerKeyRefs;
+        const bound = provider && refs && Object.hasOwn(refs, provider);
+        const ref = bound && refs[provider];
+        if (bound && !text(ref)) return null;
+        const hits = providers.filter(p => bound ? p.keyRef === ref : target && base(p) === target);
+        if (hits.length !== 1 || (target && base(hits[0]) !== target)) return null;
+        return hits[0];
+      }
+      const active = match();
+      function kindOf(label) {
+        const key = label.toLowerCase().replace(/\s+/g, '').replace(/(?:窗口|额度|限额|用量|配额)$/, '');
+        if (/^(?:5h|5小时|300m|300分钟)$/.test(key)) return '5h';
+        if (/^(?:日|今日|每日|当天|1天|24小时|24h|1440m|day|daily)$/.test(key)) return 'day';
+        if (/^(?:周|本周|每周|周度|7天|168h|10080m|week|weekly)$/.test(key)) return 'week';
+        if (/^(?:月|本月|每月|月度|30天|month|monthly)$/.test(key)) return 'month';
+        return null;
+      }
+      function left(item) {
+        const { percent, remaining, limit } = item;
+        if (percent != null) return finite(percent) && percent >= 0 && percent <= 100 ? 100 - percent : null;
+        if (remaining != null || limit != null) {
+          return finite(remaining) && finite(limit) && limit > 0 && remaining >= 0 && remaining <= limit
+            ? remaining / limit * 100 : null;
+        }
+        const m = /^剩余?\s*(\d{1,3}(?:\.\d+)?)\s*%$/.exec(text(item.display));
+        return m && +m[1] <= 100 ? +m[1] : null;
+      }
+      function balance(item, label) {
+        const m = /^(?:(CNY|USD|DIEM)\s*)?(?:总|账户|钱包|预付|包月|额度)?余额(?:\s*\((USD|CNY)\))?$|^(Credits)$/i.exec(label);
+        if (!m) return null;
+        const units = { USD: '$', CNY: '¥', DIEM: 'DIEM ', CREDITS: 'Credits ', '￥': '¥' };
+        const unit = s => units[s?.toUpperCase()] ?? s;
+        const d = /^(USD|CNY|DIEM|[$¥￥])?\s*(-?\d{1,15}(?:\.\d{1,12})?)\s*(USD|CNY|DIEM)?$/i.exec(text(item.display));
+        const currency = unit(m[1] || m[2] || m[3]) || (d && unit(d[1] || d[3]));
+        const value = item.remaining ?? (d ? +d[2] : null);
+        return currency && finite(value) ? currency + value : null;
+      }
+      let level = null, limitedBy = null;
+      const rows = providers.map(p => {
+        const current = p === active, failed = p.status !== 'ok';
+        const windows = [], balances = [];
+        let incomplete = false;
+        for (const item of failed ? [] : array(p.items)) {
+          const label = text(item?.label), kind = kindOf(label);
+          if (!label) continue;
+          const resetAt = time(item.resetAt);
+          if (item.resetAt != null && item.resetAt !== '' && (resetAt === null || resetAt <= now)) {
+            if (kind) incomplete = true;
+            continue;
+          }
+          if (!kind) {
+            const amount = balance(item, label);
+            if (amount) balances.push(amount);
+            continue;
+          }
+          const remaining = left(item);
+          if (remaining === null) incomplete = true;
+          else windows.push({ kind, remaining, resetAt });
+        }
+        // An expired or invalid constraint can hide a lower cap. Wait for refresh.
+        if (current && !stale && !incomplete) {
+          for (const w of windows) if (level === null || w.remaining < level) {
+            level = w.remaining;
+            limitedBy = w.kind;
+          }
+        }
+        return { name: names.get(base(p)) ?? '其他平台', current, failed, windows, balances };
+      });
+      const index = rows.findIndex(row => row.current);
+      if (index > 0) rows.unshift(rows.splice(index, 1)[0]);
+      return { rows, at, stale, level, limitedBy };
+    }
+    return { levelData };
+  })();
+  const levelControlModule = (() => {
+    function makeLevels(React, ctx, storage, levelData) {
+      const key = 'lihao.deepWhale.levels.v1';
+      const defaults = {enabled:false, hideMoney:true, warn:30, critical:10};
+      const empty = {rows:[], at:null, stale:true, level:null, limitedBy:null};
+      const valid = ({enabled, hideMoney, warn, critical}) =>
+        typeof enabled === 'boolean' && typeof hideMoney === 'boolean' &&
+        Number.isInteger(warn) && Number.isInteger(critical) &&
+        critical >= 1 && critical < warn && warn <= 100;
+      const pick = ({enabled, hideMoney, warn, critical}) => ({enabled, hideMoney, warn, critical});
+      let prefs = defaults, saved = !!storage;
+      try {
+        const value = JSON.parse(storage.getItem(key));
+        if (value && valid(value)) prefs = {...pick(value), hideMoney:true};
+      } catch { saved = false; }
+
+      const doc = globalThis.document, win = globalThis.window;
+      const visible = () => !doc?.hidden && doc?.visibilityState !== 'hidden';
+      const online = () => globalThis.navigator?.onLine !== false;
+      const listeners = new Set();
+      let dirs, state, timer, request, active, missing = false, due = 0;
+      let epoch = 0, view, expiry, privacyEpoch = 0;
+      const snapshot = () => view;
+      function publish() {
+        view = {prefs, saved, visible:visible(), online:online(), dirs, state, epoch};
+        for (const f of listeners) f();
+      }
+      function cancel() {
+        clearTimeout(timer);
+        const old = request;
+        request = null;
+        old?.abort();
+      }
+      function reset() {
+        revoke();
+        cancel();
+        clearTimeout(expiry);
+        due = 0;
+        epoch++;
+        active = state = undefined;
+        publish();
+      }
+      function subscribe(f) {
+        if (!listeners.size) {
+          doc?.addEventListener('visibilitychange', reset);
+          win?.addEventListener('offline', reset);
+          win?.addEventListener('online', reset);
+          if (view.visible !== visible() || view.online !== online()) publish();
+        }
+        listeners.add(f);
+        // React can commit layout effects before subscribing to an external store.
+        if (listeners.size === 1 && active && !request) schedule(active);
+        return () => {
+          listeners.delete(f);
+          if (!listeners.size) {
+            doc?.removeEventListener('visibilitychange', reset);
+            win?.removeEventListener('offline', reset);
+            win?.removeEventListener('online', reset);
+            reset();
+          }
+        };
+      }
+      const masked = rows => rows.map(r => ({...r, balances:r.balances.length ? ['••••'] : []}));
+      // Only a revocation invalidates responses, including across a fast reopen.
+      function revoke(next = prefs) {
+        if (prefs.hideMoney) return false;
+        privacyEpoch++;
+        prefs = {...next, hideMoney:true};
+        return true;
+      }
+      function hideAmounts() { conceal(prefs); }
+      function conceal(next) {
+        if (!revoke(next)) return;
+        if (state?.data) state = {...state,data:{...state.data,rows:masked(state.data.rows)}};
+        publish();
+      }
+      function setPrefs(patch) {
+        if (!listeners.size || !patch || typeof patch !== 'object') return false;
+        const next = pick({...prefs, ...patch});
+        if (!valid(next)) return false;
+        const change = prefs.enabled !== next.enabled;
+        if (!next.enabled || !visible()) next.hideMoney = true;
+        if (change || next.warn !== prefs.warn || next.critical !== prefs.critical) {
+          try { storage.setItem(key, JSON.stringify({...next,hideMoney:true})); saved = true; }
+          catch {
+            saved = false;
+            if (!next.enabled) try { storage.removeItem(key); } catch {}
+          }
+        } else if (prefs.hideMoney === next.hideMoney) return saved;
+        const privacy = prefs.hideMoney !== next.hideMoney;
+        if (privacy && next.hideMoney && !change) { conceal(next); return saved; }
+        prefs = next;
+        if (change) { due = 0; missing = false; reset(); }
+        else if (privacy && active && state?.status === 'ready' && !state.busy && live(active)) {
+          if (request) cancel();
+          void run(active, false);
+        }
+        else publish();
+        return saved;
+      }
+
+      // One optional binding per plugin factory, never per render or pane.
+      try {
+        if (typeof ctx?.inject !== 'function') dirs = ctx?.modelDirectories;
+        else ctx.inject(['modelDirectories'], scope => {
+          const bind = () => {
+            const value = scope.modelDirectories;
+            dirs = value;
+            publish();
+            return () => { if (dirs === value) { dirs = undefined; publish(); } };
+          };
+          return scope.effect ? scope.effect(bind) : bind();
+        });
+      } catch {}
+      publish();
+      const id = v => typeof v === 'string' && v.trim() ? v : undefined;
+      function session(s) {
+        if (!s || (s.phase !== undefined && s.phase !== 'ready')) return;
+        const v = s.visibleSessionId !== undefined ? s.visibleSessionId : s.visibleSession;
+        if (v !== undefined) return v === null ? null : id(v?.id ?? v);
+        if (s.phase !== 'ready') return;
+        const entries = s.byId;
+        if (!entries || typeof entries !== 'object' || Array.isArray(entries)) return;
+        // Retained sessions can exist outside the directory's ids.
+        let found = null;
+        for (const key in entries) {
+          if (!Object.hasOwn(entries,key)) continue;
+          const item = entries[key], count = item?.retainedBy?.mainView;
+          if (!Number.isFinite(count) || count <= 0) continue;
+          if (!id(key) || item.id !== key || found !== null) return;
+          found = key;
+        }
+        return found;
+      }
+      const noop = () => {};
+      function modelStore(source, sid) {
+        let store;
+        try { if (source && sid) store = source.directoryFor(sid)?.store; } catch {}
+        return {
+          subscribe(f) { try { return store?.subscribe(f) || noop; } catch { return noop; } },
+          read() {
+            try {
+              const c = store?.getSnapshot()?.current;
+              if (id(c?.provider)) return JSON.stringify([c.provider, id(c.model) || '']);
+            } catch {}
+            return '';
+          }
+        };
+      }
+      const live = owner => active === owner && prefs.enabled && listeners.size && visible() && online();
+      function schedule(owner) {
+        if (!live(owner) || missing) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => run(owner, false), Math.max(0, due - Date.now()));
+      }
+      // Expiry reads the latest projection (including privacy changes), never raw.
+      function scheduleExpiry(owner, staleAt) {
+        const data = state.data;
+        let next = data.stale ? Infinity : staleAt;
+        for (const row of data.rows) for (const {resetAt} of row.windows) {
+          if (Number.isFinite(resetAt)) next = Math.min(next, resetAt);
+        }
+        if (Number.isFinite(next)) expiry = setTimeout(() => expire(owner, staleAt),
+          Math.min(2147483647, Math.max(0, Math.ceil(next - Date.now()))));
+      }
+      function expire(owner, staleAt) {
+        if (active !== owner || !state?.data) return;
+        const data = state.data, now = Date.now();
+        const stale = data.stale || now >= staleAt;
+        let withdraw = stale;
+        const expired = w => Number.isFinite(w.resetAt) && w.resetAt <= now;
+        const rows = data.rows.map(row => {
+          if (!row.windows.some(expired)) return row;
+          if (row.current) withdraw = true;
+          return {...row, windows:row.windows.filter(w => !expired(w))};
+        });
+        state = {...state,data:{...data,rows,stale,...(withdraw ? {level:null,limitedBy:null} : {})}};
+        scheduleExpiry(owner, staleAt);
+        publish();
+      }
+      function finish(owner, status, data, staleAt) {
+        cancel();
+        clearTimeout(expiry);
+        missing = status === 'missing';
+        state = {token:owner.token, status, busy:false, data};
+        if (data) scheduleExpiry(owner, staleAt);
+        due = Date.now() + 60000;
+        schedule(owner);
+        publish();
+      }
+      async function run(owner, manual) {
+        if (!live(owner)) return false;
+        if (request) {
+          if (!manual || state.busy) return false;
+          cancel();
+        }
+        clearTimeout(timer);
+        const post = manual && state?.status === 'ready';
+        const ctrl = request = new AbortController();
+        const privacyAtStart = privacyEpoch;
+        const current = () => request === ctrl && live(owner);
+        timer = setTimeout(() => { if (current()) finish(owner, 'error'); }, 15000);
+        state = state?.status === 'ready' ? {...state, busy:manual} :
+          {token:owner.token, status:'loading', busy:true};
+        publish();
+        try {
+          const res = await fetch('/plugins/dsh-quota/api/' + (post ? 'refresh' : 'status'), {
+            method:post ? 'POST' : 'GET', credentials:'same-origin', mode:'same-origin',
+            redirect:'error', cache:'no-store', signal:ctrl.signal,
+            ...(post ? {headers:{'content-type':'application/json','x-dsh-quota':'1'},body:'{}'} : {})
+          });
+          if (!current()) return false;
+          const type = res.headers?.get('content-type') || '';
+          if ([404,405,410].includes(res.status) || /html/i.test(type)) {
+            finish(owner, 'missing'); return false;
+          }
+          if (!res.ok || res.redirected) throw Error();
+          const text = await res.text();
+          if (!current()) return false;
+          if (/^\s*</.test(text)) { finish(owner, 'missing'); return false; }
+          const raw = JSON.parse(text);
+          if (!Array.isArray(raw?.providers) || raw.ok === false || String(raw.statusMessage ?? '').trim()) throw Error();
+          const now = Date.now();
+          const {rows, at, stale, level, limitedBy} = levelData(raw, owner.selection, now);
+          const clean = rows.map(({name,current,failed,windows,balances}) =>
+            ({name,current,failed,windows,balances}));
+          const hide = prefs.hideMoney || privacyAtStart !== privacyEpoch;
+          const data = {rows:hide ? masked(clean) : clean, at, stale, level, limitedBy};
+          const interval = raw.refreshIntervalMinutes;
+          const staleAt = at + Math.max(15, Number.isFinite(interval) ? interval * 3 : 0) * 60000;
+          if (!current()) return false;
+          finish(owner, 'ready', data, staleAt);
+          return true;
+        } catch {
+          if (current()) finish(owner, 'error');
+          return false;
+        }
+      }
+
+      let lastToken;
+      return function useLevels(shellProps, paneId, multi) {
+        const v = React.useSyncExternalStore(subscribe, snapshot);
+        const enabled = v.prefs.enabled;
+        const sid = shellProps?.useSessions?.(enabled && v.visible ? session : noop);
+        const single = enabled && v.visible && !multi && id(sid);
+        const store = React.useMemo(() => modelStore(v.dirs, single), [v.dirs, single]);
+        const pair = React.useSyncExternalStore(store.subscribe, store.read);
+        const home = !multi && paneId == null && sid === null;
+        const token = JSON.stringify([sid ?? '', paneId, !!multi, home, pair]);
+        React.useLayoutEffect(() => {
+          if (!enabled || !v.visible) return;
+          const [provider, model] = pair ? JSON.parse(pair) : [];
+          const owner = active = {token, selection:home ? null : provider ? {provider,model} : {provider:''}};
+          if (lastToken !== token) { revoke(); due = 0; }
+          lastToken = token;
+          state = {token, status:missing ? 'missing' : online() ? 'loading' : 'error', busy:false};
+          publish();
+          schedule(owner);
+          return () => { if (active === owner) { cancel(); clearTimeout(expiry); active = state = undefined; } };
+        }, [enabled, v.visible, token, v.online, v.epoch]);
+        const s = enabled && v.visible && v.state?.token === token ? v.state : null;
+        const data = s?.data || empty;
+        const shownPrefs = !s && !v.prefs.hideMoney ? {...v.prefs,hideMoney:true} : v.prefs;
+        return {...data, prefs:shownPrefs, saved:v.saved, setPrefs, hideAmounts,
+          status:enabled ? s?.status || 'loading' : 'off', busy:!!s?.busy,
+          refresh:() => active?.token === token ? run(active, true) : Promise.resolve(false)};
+      };
+    }
+    return { makeLevels };
+  })();
+  const levelUIModule = (() => {
+    const levelMessages = {
+      zh: {
+        lvlEnable:'开启额度联动', lvlDisable:'关闭额度联动', lvlOff:'额度联动已关闭',
+        lvlAbout:'球内水位取当前模型各窗口最低剩余。主题可独立使用，只读 dsh-quota 本机快照。手动刷新时插件向平台查询，后台更新独立运行。',
+        lvlRefresh:'手动刷新', lvlRetry:'重试', lvlBusy:'刷新中', lvlLoading:'读取快照中',
+        lvlMissing:'请安装并启用 dsh-quota', lvlError:'额度读取失败', lvlEmpty:'暂无快照',
+        lvlLow:'余量偏低', lvlAlmost:'即将用尽', lvlSpent:'已用尽', lvlPending:'待刷新', lvlShortLeft:'剩余',
+        lvlOther:'其他平台', lvlAntigravity:'反重力', lvlZhipu:'智谱',
+        lvlPlan:'智谱 Coding Plan', lvlBigModel:'智谱 BigModel', lvlQwen:'通义千问', lvlScnet:'超算互联网', lvlArk:'火山方舟',
+        lvlAt:'更新', lvlUnknown:'更新时间未知', lvlStale:'快照已过期', lvlCurrent:'当前',
+        lvlNone:'未找到当前平台', lvlFailed:'平台读取失败', lvlNoWindow:'暂无窗口额度',
+        lvl5h:'5小时', lvlday:'日', lvlweek:'周', lvlmonth:'月', lvlLeft:'剩余', lvlReset:'重置',
+        lvlBalance:'余额', lvlHide:'本次显示金额', lvlGauge:'水位', lvlTune:'提醒阈值', lvlWarn:'提醒', lvlCritical:'紧急',
+        lvlRule:'剩余低于设定值时提醒。', lvlSave:'设置未保存，重启后可能还原。'
+      },
+      en: {
+        lvlEnable:'Enable quota tracking', lvlDisable:'Disable quota tracking', lvlOff:'Quota tracking is off',
+        lvlAbout:'The orb shows the lowest remaining percentage across the current model’s windows. The theme works alone and only reads local dsh-quota snapshots. On manual refresh, dsh-quota queries providers. Background updates run independently.',
+        lvlRefresh:'Refresh', lvlRetry:'Retry', lvlBusy:'Refreshing', lvlLoading:'Reading snapshot',
+        lvlMissing:'Install and enable dsh-quota', lvlError:'Cannot read quota', lvlEmpty:'No snapshot yet',
+        lvlLow:'Low quota', lvlAlmost:'Almost out', lvlSpent:'Used up', lvlPending:'Refresh needed', lvlShortLeft:'Left',
+        lvlOther:'Other provider', lvlAntigravity:'Antigravity', lvlZhipu:'Zhipu',
+        lvlPlan:'Zhipu Coding Plan', lvlBigModel:'Zhipu BigModel', lvlQwen:'Qwen', lvlScnet:'SCNet', lvlArk:'Volcengine Ark',
+        lvlAt:'Updated', lvlUnknown:'Update time unknown', lvlStale:'Outdated snapshot', lvlCurrent:'Current',
+        lvlNone:'No match for the current provider', lvlFailed:'Provider unavailable', lvlNoWindow:'No quota windows',
+        lvl5h:'5h', lvlday:'Day', lvlweek:'Week', lvlmonth:'Month', lvlLeft:'Remaining', lvlReset:'Reset',
+        lvlBalance:'Balance', lvlHide:'Show amounts this time', lvlGauge:'Gauge', lvlTune:'Alert thresholds', lvlWarn:'Low', lvlCritical:'Critical',
+        lvlRule:'Alerts apply below each threshold.', lvlSave:'Settings not saved. They may reset on restart.'
+      }
+    };
+
+    const brands = new Set(['DeepSeek','OpenCode Go','Kimi Code','Codex','Z.AI Coding','Moonshot','OpenRouter',
+      'SiliconFlow','SiliconFlow CN','MiniMax Coding','MiniMax Coding CN','StepFun','Ollama','DeepInfra',
+      'Venice','NeuralWatt','OpenDesign','OpenAI Platform','Anthropic Claude','TokenRouter','xAI']);
+    const localized = new Map(['lvlPlan','lvlBigModel','lvlQwen','lvlScnet','lvlArk','lvlAntigravity','lvlZhipu']
+      .map(key=>[levelMessages.zh[key],key]));
+    function provider(name,t) {
+      if (brands.has(name)) return name;
+      if (localized.has(name)) return t(localized.get(name));
+      return t('lvlOther');
+    }
+    const validPercent = n => Number.isFinite(n) && n>=0 && n<=100;
+    function percent(n) {
+      if (!validPercent(n)) return '—';
+      if (n>0 && n<0.1) return '<0.1%';
+      // Never round up across an integer alert threshold.
+      return Math.min(Math.floor(n)+0.9,Math.round(n*10)/10)+'%';
+    }
+    function warning(n,q) {
+      if (q.stale || !validPercent(n)) return '';
+      return n<q.prefs.critical ? 'lvlCritical' : n<q.prefs.warn ? 'lvlWarn' : '';
+    }
+
+    function makeLevelUI(React) {
+      const h = React.createElement, cls = name => 'lh-dw-lvl-' + name;
+      const brand = 'var(--dsw-alias-brand-primary)', error = 'var(--dsw-alias-state-error-primary)';
+      const warn = 'var(--dsw-alias-state-warn-primary)';
+      const line = 'var(--dsw-alias-border-l2)', soft = {color:'var(--dsw-alias-label-secondary)',fontSize:12};
+      const flex = {display:'flex',alignItems:'center',justifyContent:'space-between',gap:4};
+      const clip = {minWidth:0,overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'};
+      const base = {display:'grid',gridTemplateColumns:'minmax(0,1fr)',fontVariantNumeric:'tabular-nums',textAlign:'left'};
+      const span = (style,...children) => h('span',{style},...children);
+      const pad = n => String(n).padStart(2,'0');
+      function time(ms) {
+        if (!Number.isFinite(ms) || ms<=0) return '—';
+        const d = new Date(ms);
+        if (!Number.isFinite(d.getTime())) return '—';
+        const date = d.toDateString() === new Date().toDateString() ? '' : `${d.getMonth()+1}/${d.getDate()} `;
+        return date + pad(d.getHours()) + ':' + pad(d.getMinutes());
+      }
+      function status(q,t) {
+        if (q.busy) return t('lvlBusy');
+        if (q.status === 'missing') return t('lvlMissing');
+        if (q.status === 'error') return t('lvlError');
+        if (q.status !== 'ready') return t('lvlLoading');
+        if (!q.rows.length) return t('lvlEmpty');
+        return q.stale ? t('lvlStale') : q.at == null ? t('lvlUnknown') : t('lvlAt')+' '+time(q.at);
+      }
+      function balance(row,t,small,show=false) {
+        if (!row.balances.length) return null;
+        const text = !small && show ? row.balances.join(' · ') : '••••';
+        return span(small ? {...soft,...clip} : soft,t('lvlBalance')+'  ',span({fontWeight:600,color:'var(--dsw-alias-label-primary)'},text));
+      }
+      function title(row,q,t,small) {
+        const hasWindows=!row.failed && row.windows.length>0;
+        const pending=hasWindows && row.current && !q.stale && q.level===null;
+        let notice=pending?'lvlPending':'';
+        let color=soft.color;
+        if (small && hasWindows && !pending) {
+          const n=row.windows.reduce((min,w)=>validPercent(w.remaining)?Math.min(min,w.remaining):min,Infinity);
+          const alert=warning(n,q);
+          if (alert) {
+            notice=n===0?'lvlSpent':alert==='lvlCritical'?'lvlAlmost':'lvlLow';
+            color=alert==='lvlCritical'?error:warn;
+          }
+        }
+        const suffix=small ? hasWindows && 'lvlShortLeft' : row.current && 'lvlCurrent';
+        return span({...flex,flexWrap:small?'nowrap':'wrap'},
+          span({display:'flex',alignItems:'baseline',minWidth:0},
+            span({...clip,fontWeight:600},provider(row.name,t)),
+            suffix && span({...soft,whiteSpace:'pre'},' · '+t(suffix))),
+          !small && hasWindows && span(soft,t('lvlLeft')+(q.stale?' · '+t('lvlStale'):'')),
+          notice && span({color,flexShrink:0,fontSize:12,fontWeight:600},t(notice)));
+      }
+      function windows(row,q,t,small) {
+        if (row.failed) return span({color:error},t('lvlFailed'));
+        if (!row.windows.length) return row.balances.length ? null : span(soft,t('lvlNoWindow'));
+        const rank=w=>validPercent(w.remaining)?w.remaining:Infinity;
+        const list = row.current ? [...row.windows].sort((a,b)=>rank(a)-rank(b)) : row.windows;
+        return (small ? list.slice(0,2) : list).map(({kind,remaining:n,resetAt},i)=>{
+          const gauge = !small && row.current && !q.stale && i===0 && validPercent(n) && q.level===n;
+          const alert = warning(n,q);
+          const tone = alert==='lvlCritical' ? error : alert ? warn : soft.color;
+          const reset=time(resetAt);
+          return h('span',{key:i,className:cls('window'),style:{display:'block',minWidth:0}},
+            span({...flex,flexWrap:'wrap',alignItems:'baseline'},
+              span({},span(soft,t('lvl'+kind)),' ',span({fontSize:small?13:15,fontWeight:600,color:alert?tone:'inherit'},percent(n)),
+                gauge && span(soft,' · '+t('lvlGauge')),
+                !small && alert && span({color:tone,fontSize:12,fontWeight:600},' · '+t(alert))),
+              reset!=='—' && span({...soft,marginLeft:'auto'},t('lvlReset')+' '+reset)),
+            validPercent(n) && span({display:'block',marginTop:2,background:line},
+              span({display:'block',width:n+'%',color:tone,borderTop:'2px solid currentColor'})));
+        });
+      }
+      function Preview({q,t}) {
+        if (!q.prefs.enabled) return null;
+        const row = q.status==='ready' && q.rows.find(r=>r.current);
+        return h('span',{className:cls('preview'),style:{...base,width:210,maxWidth:'100%',gap:6,fontSize:12,lineHeight:'16px',fontWeight:400}},
+          row && title(row,q,t,true),
+          row ? windows(row,q,t,true) : q.status==='ready' && q.rows.length>0 && span(soft,t('lvlNone')),
+          row && balance(row,t,true),
+          span({...soft,...clip},q.stale && row ? t('lvlStale')+' · '+time(q.at) : status(q,t)));
+      }
+      function Details({q,t}) {
+        const p=q.prefs, lock=React.useRef(false);
+        const busy=q.busy || q.status==='loading';
+        const hasMoney=q.status==='ready' && q.rows.some(r=>r.balances.length>0);
+        const showMoney=!busy && p.hideMoney===false;
+        async function refresh() {
+          if (busy || lock.current) return;
+          lock.current=true;
+          try { await q.refresh(); } finally { lock.current=false; }
+        }
+        function button(id,label,onClick,disabled=false) {
+          return h('button',{key:id==='refresh'?'refresh':'tracking',type:'button',className:cls(id),onClick,'aria-disabled':disabled,style:{
+            font:'inherit',fontSize:13,fontWeight:600,minHeight:36,padding:'4px 12px',borderRadius:8,border:'1px solid '+(disabled?line:brand),
+            background:id==='enable'?brand:'color-mix(in srgb, '+brand+' 8%, transparent)',cursor:disabled?'progress':'pointer',
+            color:disabled?soft.color:id==='enable'?'var(--dsw-alias-bg-base)':id==='refresh'?brand:'inherit'
+          }},t(label));
+        }
+        function range(key,label,min,max) {
+          return h('label',{style:{...flex,minHeight:36}},t(label),
+            h('input',{className:cls(key),type:'range',min,max,step:1,value:p[key],style:{minWidth:0,flex:1,accentColor:brand},
+              'aria-valuetext':p[key]+'%',onChange:e=>{
+                const n=Number(e.target.value);
+                if (Number.isInteger(n) && n>=min && n<=max) q.setPrefs({[key]:n});
+              }}),span({width:'4ch',textAlign:'right'},p[key]+'%'));
+        }
+        const about=span(soft,t('lvlAbout'));
+        const retry=q.status==='missing'||q.status==='error';
+        return h('div',{className:cls('details'),style:{...base,fontSize:13,gap:12,padding:12,overflowWrap:'anywhere',lineHeight:1.5}},
+          q.saved===false && h('span',{role:'alert',style:{color:error}},t('lvlSave')),
+          button(p.enabled?'disable':'enable',p.enabled?'lvlDisable':'lvlEnable',()=>q.setPrefs({enabled:!p.enabled})),
+          !p.enabled ? h(React.Fragment,null,span({fontWeight:600},t('lvlOff')),about) : h(React.Fragment,null,
+            span({...flex,flexWrap:'wrap'},h('span',{role:'status',style:soft},status(q,t),
+              q.stale && q.at!=null && q.status==='ready' && ' · '+time(q.at)),
+              button('refresh',busy?'lvlBusy':retry?'lvlRetry':'lvlRefresh',refresh,busy)),
+            hasMoney && h('label',{style:{...flex,minHeight:32}},t('lvlHide'),h('input',{type:'checkbox',className:cls('hide'),
+              style:{accentColor:brand},checked:showMoney,disabled:busy,onChange:e=>{
+                if (!busy && !lock.current) q.setPrefs({hideMoney:!e.target.checked});
+              }})),
+            q.status==='ready' && q.rows.length>0 && !q.rows.some(r=>r.current) && span(soft,t('lvlNone')),
+            q.status==='ready' && q.rows.map((row,i)=>h('section',{key:i,className:cls('row'),
+              style:{...base,gap:8,paddingTop:12,borderTop:'1px solid '+line}},
+              title(row,q,t,false),
+              windows(row,q,t,false),balance(row,t,false,showMoney))),
+            h('details',null,h('summary',{className:cls('tune'),style:{cursor:'pointer',lineHeight:'32px'}},t('lvlTune')),
+              span(soft,t('lvlRule')),range('warn','lvlWarn',p.critical+1,100),range('critical','lvlCritical',1,p.warn-1)),
+            about));
+      }
+      return {Preview,Details};
+    }
+    return { levelMessages, makeLevelUI };
+  })();
   const orb = (() => {
     const KEY = 'lihao.deepWhale.orb.v1';
     const DEFAULT = { x: 1, y: 0.61, size: 48, opacity: 100 };
@@ -5248,12 +5816,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
 
     const orbMessages = {
       zh: {
+        orbLevelQuota:'额度',
         quickFocus:'专注', quickFocused:'专注中', quickDark:'深色', quickLight:'浅色',
         quickFull:'灵动', quickCalm:'轻柔', quickOff:'静止', quickMore:'更多设置', quickBack:'返回',
         quickHide:'隐藏', quickHidden:'悬浮球已隐藏', quickUndo:'撤销', quickFailed:'未能应用，请重试',
         quickTheme:'外观', quickMotion:'动效', quickSavedFail:'仅本次生效，未保存', quickReadFail:'无法读取当前动效',
       },
       en: {
+        orbLevelQuota:'Quota',
         quickFocus:'Focus', quickFocused:'Focus on', quickDark:'Dark', quickLight:'Light',
         quickFull:'Full', quickCalm:'Calm', quickOff:'Still', quickMore:'More settings', quickBack:'Back',
         quickHide:'Hide', quickHidden:'Orb hidden', quickUndo:'Undo', quickFailed:'Could not apply. Try again.',
@@ -5338,7 +5908,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       return { ...box, left: rect.left, top: rect.top };
     }
 
-    function orbPanelBox(view, prefs, quick = false, panes = []) {
+    function orbPanelBox(view, prefs, quick = false, panes = [], quota = false) {
       // Reserve the largest button, so the sliders stay still while resizing it.
       const box = displayOrb(view, { ...prefs, size: MAX_SIZE }, panes, true);
       const gap = Math.min(12, view.width / 4, view.height / 4);
@@ -5348,9 +5918,9 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       const right = prefs.x < 0.5;
       const beside = right ? box.left + box.size + gap : box.left - gap;
       const available = right ? view.width - rightGap - beside : beside - gap;
-      const width = Math.min(quick ? 280 : 416, available >= (quick ? 260 : 340) ? available : room);
+      const width = Math.min(quota ? 320 : quick ? 280 : 416, available >= (quota ? 270 : quick ? 260 : 340) ? available : room);
       const left = clamp(right ? beside : beside - width, gap, view.width - rightGap - width);
-      const height = Math.min(quick ? 248 : 744, view.height - top - gap);
+      const height = Math.min(quota ? 520 : quick ? 248 : 744, view.height - top - gap);
       const fit = clearSpace(view, { left, width, height,
         top: clamp(box.top + box.size / 2 - height / 2, top, view.height - gap - height) }, panes, gap, top, false, true);
       return { left: fit.left, width, maxHeight: fit.height, top: fit.top };
@@ -5594,15 +6164,19 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     .lh-dw-undo{right:20px;top:52px;max-width:calc(100vw - 32px);max-height:calc(100vh - 58px);padding:4px 6px 4px 14px;border-radius:12px;overflow-wrap:anywhere}
     .lh-dw-pop-head{flex-wrap:wrap}
     @media(max-width:340px){.lh-dw-quick-row{flex-wrap:wrap}}
+    .lh-dw-quota-preview{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);box-shadow:0 4px 16px var(--dsw-alias-bg-mask-2)}
     @supports (background:color-mix(in srgb,Canvas 94%,transparent)) and (backdrop-filter:blur(12px)){
+     .lh-dw-quota-preview{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 90%,transparent);backdrop-filter:blur(12px)}
      .lh-dw-pop[data-compact]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 94%,transparent);backdrop-filter:blur(12px);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent),0 8px 24px var(--dsw-alias-bg-mask-2)}
      .lh-dw-pop[data-compact] .lh-dw-quick-float{background-image:radial-gradient(ellipse 22px 3px at 18px 0,color-mix(in srgb,currentColor 14%,transparent),transparent)}
     }
     @media (prefers-reduced-transparency:reduce){
+     .lh-dw-quota-preview{background:var(--dsw-alias-bg-layer-1);backdrop-filter:none}
      .lh-dw-pop[data-compact]{background:var(--dsw-alias-bg-layer-1);backdrop-filter:none;box-shadow:0 8px 24px var(--dsw-alias-bg-mask-2)}
      .lh-dw-pop[data-compact] .lh-dw-quick-float{background-image:none}
     }
     @media (forced-colors:active){
+     .lh-dw-quota-preview{background:Canvas;backdrop-filter:none;color:CanvasText;border-color:CanvasText;box-shadow:none}
      .lh-dw-pop[data-compact]{background:Canvas;backdrop-filter:none;box-shadow:none}
      .lh-dw-quick-float{display:none}
      .lh-dw-quick button[aria-pressed=true]{text-decoration:underline;text-underline-offset:4px}
@@ -5620,8 +6194,38 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     @media(max-height:240px){.lh-dw-pop-head{position:static}.lh-dw-pop{scroll-padding-top:0}}
     `;
 
-    function makeOrb(React, Bundle, images, storage, fallback, studio, drawPod) {
+    function makeOrb(React, Bundle, images, storage, fallback, studio, drawPod, levels) {
       const h = React.createElement;
+      function water(q) {
+        if (!q?.prefs.enabled || q.status !== 'ready' || q.stale || !Number.isFinite(q.level)) return null;
+        const pct = clamp(q.level, 0, 100);
+        const tone = pct < q.prefs.critical ? 'critical' : pct < q.prefs.warn ? 'warn' : 'sea';
+        const rim = {sea:'#91edff', warn:'#ffe09a', critical:'#ff916b'}[tone];
+        // Inner glass radius 115/256. The surface follows the chord at the actual depth.
+        const chord = 2 * Math.sqrt(pct * (100 - pct));
+        return h('span', { 'data-orb-water':tone, 'aria-hidden':true,
+          style:{position:'absolute', inset:'5.08%', borderRadius:'50%', overflow:'hidden', pointerEvents:'none'} },
+          h('span', { style:{position:'absolute', bottom:0, left:0, width:'100%', height:`${pct}%`,
+            background:'linear-gradient(#67eaff42,#007fc847 48%,#003c7959)'} }),
+          pct > 0 && pct < 100 && h('span', { style:{position:'absolute', left:'50%', bottom:`${pct}%`,
+            transform:'translate(-50%,50%)', width:`${chord}%`, height:`${chord*.09}%`, borderRadius:'50%',
+            background:'linear-gradient(165deg,#edffff80,#7bdcff36)', boxShadow:`inset 0 -1px ${rim}cf, inset 0 1px #dcffff55`} }),
+          h('span', { style:{position:'absolute', inset:0, borderRadius:'50%',
+            clipPath:pct === 100 ? 'inset(0 0 84%)' : 'inset(84% 0 0)',
+            boxShadow:`inset 0 0 0 ${tone === 'sea' ? 1 : 2}px ${rim}dc`} }));
+      }
+
+      function previewBox(view, box) {
+        const width = Math.min(240, Math.max(0, view.width - 16));
+        const below = view.height - box.top - box.size - 16;
+        const above = box.top - 16;
+        const flip = below < 132 && above > below;
+        return {position:'fixed', zIndex:31, pointerEvents:'none', boxSizing:'border-box', width,
+          left:clamp(box.left + (box.size - width)/2, 8, view.width - width - 8),
+          [flip ? 'bottom' : 'top']:(flip ? view.height - box.top : box.top + box.size) + 8,
+          maxHeight:Math.max(0, Math.min(144, flip ? above : below)), overflow:'hidden', overflowWrap:'anywhere',
+          padding:'8px 12px', borderRadius:12, fontSize:12, lineHeight:1.5, textAlign:'left'};
+      }
       const image = images && typeof images.orb === 'string' ? images.orb : '';
       const shellImage = images && typeof images.shell === 'string' ? images.shell : '';
       const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
@@ -5669,7 +6273,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           setNotice(!result?.ok ? 'quickFailed' : result.saved === false ? 'quickSavedFail' : '');
         }
         if (!active) return null;
-        if (visible) return h(OrbBody, { t, comfort, studioRevision, active, changeVisibility, restore, notice });
+        if (visible) return h(OrbBody, { shellProps:props, t, comfort, studioRevision, active, changeVisibility, restore, notice });
         if (!undo) return null;
         return h(React.Fragment, null, h('style', null, CSS),
           h('div', { className:'lh-dw-pop lh-dw-undo', role:'status' },
@@ -5678,10 +6282,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
               onClick: () => changeVisibility(true) }, t('quickUndo'))));
       }
 
-      function OrbBody({ t, comfort, studioRevision, active, changeVisibility, restore, notice }) {
+      function OrbBody({ shellProps, t, comfort, studioRevision, active, changeVisibility, restore, notice }) {
         const panes = React.useSyncExternalStore(subscribePanes, snapshot);
         const run = panes.length === 1 ? panes[0].run : 'unknown';
         const paneId = panes.length === 1 ? panes[0].id : undefined;
+        const q = levels?.useLevels(shellProps, paneId, panes.length > 1);
+        const [quota, setQuota] = React.useState(false);
+        const quotaEntry = React.useRef(null);
+        const returning = React.useRef(false);
         const running = run === 'running';
         const lastRun = React.useRef(null);
         const ripple = React.useRef(null);
@@ -5771,7 +6379,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           return () => clearTimeout(timer);
         }, [feedback]);
 
+        function leaveQuota() {
+          if (!quota) return;
+          q?.hideAmounts?.();
+          setQuota(false);
+        }
+
         function close(restoreFocus) {
+          leaveQuota();
           setOpen(false);
           setMore(false);
           setProblem('');
@@ -5841,7 +6456,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             close(true);
           };
           element.scrollTop = 0;
-          element.focus({ preventScroll: true });
+          (returning.current && quotaEntry.current || element).focus({ preventScroll: true });
+          returning.current = false;
           doc.addEventListener('pointerdown', outside, true);
           doc.addEventListener('focusin', outside, true);
           doc.addEventListener('keydown', escape, true);
@@ -5850,7 +6466,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             doc.removeEventListener('focusin', outside, true);
             doc.removeEventListener('keydown', escape, true);
           };
-        }, [open, more]);
+        }, [open, more, quota]);
 
         function begin(e) {
           if (e.button !== 0 || !e.isPrimary || gesture.current) return;
@@ -5943,8 +6559,9 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             h('span', { 'aria-hidden': true }, text));
         }
 
-        const pop = open && orbPanelBox(view, prefs, !more, panes);
-        const motion = open && !more ? motionFor(studio, active) : null;
+        const preview = q?.prefs.enabled && !open && !dragging && !tipDismissed && !feedback && !notice && (hovered || keyboardFocus);
+        const pop = open && orbPanelBox(view, prefs, !more && !quota, panes, quota);
+        const motion = open && !more && !quota ? motionFor(studio, active) : null;
         const short = open && (pop.maxHeight < 240 || pop.width < 400);
         const action = { type: 'button', className: 'lh-dw-pop-action' };
         const closeButton = h('button', { ...action, 'aria-label': t('orbClose'), title: t('orbClose'),
@@ -5974,6 +6591,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             group('quickTheme', ['dark','light'], active, mode => applyQuick(mode)),
             group('quickMotion', ['full','calm','off'], motion, value => applyQuick(active, value)),
             h('div', { className:'lh-dw-quick-row' }, quickButton('more', () => setMore(true)),
+              levels && h('button', {...action, ref:quotaEntry, 'data-quick':'quota', onClick:() => setQuota(true)}, t('orbLevelQuota')),
               quickButton('hide', () => changeVisibility(false))),
             warning && h('div', { role:'status', className:'lh-dw-pop-error' }, warning));
         }
@@ -5991,6 +6609,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             'data-collapsed': tucked ? 'true' : undefined,
             'data-focus': focus ? 'true' : undefined,
             'aria-label': t('orbHint'), 'aria-expanded': open,
+            'aria-describedby': preview ? `${id}-preview` : undefined,
             'aria-haspopup': 'dialog', 'aria-controls': open ? id : undefined,
             onPointerEnter: event => {
               setTipDismissed(false);
@@ -6032,22 +6651,28 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
               style: { display: phase === 'ready' ? 'none' : 'block' } }),
             h('img', { alt: '', draggable: false, src: shellImage, 'aria-hidden': true,
               style: { display: phase === 'ready' ? 'block' : 'none' } }),
+            water(q),
             h('canvas', { ref: canvasRef, className: 'lh-dw-orb-canvas',
               width: ORB_CANVAS_PX, height: ORB_CANVAS_PX, 'aria-hidden': true,
               style: { display: phase === 'ready' ? 'block' : 'none' } })),
           h('span', { ref:ripple, className:'lh-dw-ripple', 'aria-hidden':true }),
           !open && (feedback || notice) ? h('span', { className: 'lh-dw-orb-tip', 'aria-hidden': true,
             style: { visibility: 'visible', [prefs.x < .5 ? 'left' : 'right']: 'calc(100% + 8px)' } }, feedback || t(notice))
-          : !open && !tipDismissed && h('span', { className: 'lh-dw-orb-tip', 'aria-hidden': true,
+          : !q?.prefs.enabled && !open && !tipDismissed && h('span', { className: 'lh-dw-orb-tip', 'aria-hidden': true,
             style: { [prefs.x < .5 ? 'left' : 'right']: 'calc(100% + 8px)' } },
             h('span', null, t('orbKeys')), h('span', null, t('orbHover')))),
           h('span', { className: 'lh-dw-orb-position', role: 'status', 'aria-atomic': true }, announcement),
-          open && h('section', { className: 'lh-dw-pop', id, role: 'dialog', 'aria-label': t('title'),
+          preview && h('span', {role:'tooltip', className:'lh-dw-quota-preview', id:`${id}-preview`, style:previewBox(view, box)}, h(levels.Preview,{q,t})),
+          open && h('section', { className: 'lh-dw-pop', id, role: 'dialog', 'aria-label': t(quota ? 'orbLevelQuota' : 'title'),
             ref: panel, tabIndex: -1, style: {...pop, overflowY:'auto'}, 'data-short': short ? 'true' : undefined,
-            'data-compact': !more ? 'true' : undefined,
+            'data-compact': !more && !quota ? 'true' : undefined,
             'data-still': still || phase !== 'ready' || !motion || motion === 'off' ? 'true' : undefined,
             onKeyDown: e => e.stopPropagation(), onClick: e => e.stopPropagation() },
-            !more ? quickPanel() : h(React.Fragment, null,
+            quota ? h(React.Fragment, null,
+              h('div', {className:'lh-dw-pop-head', style:{position:pop.maxHeight < 240 ? 'static' : undefined}},
+                quickButton('back', () => { returning.current = true; leaveQuota(); }),
+                h('strong', null, t('orbLevelQuota')), closeButton),
+              h(levels.Details,{q,t})) : !more ? quickPanel() : h(React.Fragment, null,
             h('div', { className: 'lh-dw-pop-head', style:{position:short ? 'static' : undefined} }, quickButton('back', () => setMore(false)),
               h('strong', null, t('title')),
               h('button', { ...action, 'aria-expanded': tune, onClick: () => {
@@ -6067,7 +6692,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     }
     return { orbMessages, orbPrefs, loadOrb, saveOrb, orbBox, offsetOrb, displayOrb, orbPanelBox, orbGesture, ORB_CANVAS_PX, ORB_FPS, ORB_FRAME_MS, ORB_CALM_RATE, ORB_CLIP_RADIUS, ORB_DOCK_IDLE_MS, ORB_TUCK_PERCENT, orbComfort, snapOrb, orbDockEdge, orbMotion, orbPlayback, drawOrbFrame, startOrbLoop, makeOrb };
   })();
-  return { ...core, ...stage, ...panel, ...live, ...waterline, ...pod, ...orb };
+  return { ...core, ...stage, ...panel, ...live, ...waterline, ...pod, ...levelDataModule, ...levelControlModule, ...levelUIModule, ...orb };
 })();
     const panelMessages = messages;
     return {
@@ -6080,8 +6705,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const ns = 'lihao.deepWhale';
         const extra = typeof orbMessages !== 'undefined' ? orbMessages : {};
         const messages = {
-          zh: { ...panelMessages.zh, ...extra.zh },
-          en: { ...panelMessages.en, ...extra.en },
+          zh: { ...panelMessages.zh, ...extra.zh, ...levelMessages.zh },
+          en: { ...panelMessages.en, ...extra.en, ...levelMessages.en },
         };
         ctx.effect(
           () => ctx.locale.register(ns, messages),
@@ -6100,7 +6725,11 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             const Waterline = makeWaterline(React);
             const { General, Bundle } = makePanel(React, studio, Stage, Waterline);
             const { Frame, Tide } = makeLive(React, studio, Stage, Waterline);
-            const Orb = makeOrb(React, Bundle, images, storage, messages.zh, studio, drawPod);
+            const levels = {
+              useLevels: makeLevels(React, ctx, storage, levelData),
+              ...makeLevelUI(React),
+            };
+            const Orb = makeOrb(React, Bundle, images, storage, messages.zh, studio, drawPod, levels);
             ctx.slots.inject('settings.general.item', () =>
               ctx.slots.register(
                 {
@@ -6135,7 +6764,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
               ctx.slots.register(
                 {
                   name: 'conversation.input.overlay',
-                  id: 'lihao-deep-whale-tide-1.6.0-tides-r1',
+                  id: 'lihao-deep-whale-tide-1.7.0-level-r1',
                   locale: ns,
                 },
                 Tide,
@@ -6143,7 +6772,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             );
             ctx.slots.inject('shell.overlay', () =>
               ctx.slots.register(
-                { name: 'shell.overlay', id: 'lihao-deep-whale-orb-1.6.0-tides-r1', locale: ns },
+                { name: 'shell.overlay', id: 'lihao-deep-whale-orb-1.7.0-level-r1', locale: ns },
                 Orb,
               ),
             );
