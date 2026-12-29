@@ -1,6 +1,6 @@
 {
   "name": "@lihao/dsh-deep-whale",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "深鲸 · 鲸息：暗色自动模式下，巨鲸常驻首页与对话。Deep Whale · Whale Breath keeps the whale in view on Home and in chat in dark Auto mode. Desktop only. Optional quota tracking is off by default.",
   "keywords": [
     "dsh",

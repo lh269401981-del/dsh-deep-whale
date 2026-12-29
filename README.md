@@ -1,14 +1,10 @@
-# 深鲸 1.8.0 · 鲸息 / Deep Whale · Whale Breath
+# 深鲸 1.8.1 · 鲸息 / Deep Whale · Whale Breath
 
 `@lihao/dsh-deep-whale` · DeepSeek Harness `^0.3.0-rc.5 || ^0.4.0-rc.1` · 仅桌面端 / Desktop only
 
-首选固定版 / Recommended pinned package:
+**1.8.1** 移除了会话标题前的六种装饰图标，保留原生状态标记。浅色模式保留原画鲸鱼和配色，鲸尾旁的六条浅蓝小鱼也能各自游动、摆尾。
 
-```text
-https://github.com/lh269401981-del/dsh-deep-whale/releases/download/v1.8.0/dsh-deep-whale-1.8.0.tgz
-```
-
-[长期地址 / Latest package](https://github.com/lh269401981-del/dsh-deep-whale/releases/latest/download/dsh-deep-whale.tgz) · [独立索引 / Standalone index](https://raw.githubusercontent.com/lh269401981-del/dsh-deep-whale/main/index.json)
+**1.8.1** removes the six decorative icons before chat titles and keeps native status indicators. Light mode keeps the original whale and colors. The six pale blue fish beside its tail now swim and flick their tails independently, too.
 
 深鲸是 DeepSeek Harness 的第三方桌面主题。暗色「自动」模式下，从首页进入对话，巨鲸始终在画面中。鲸身边缘更柔和，尾旁六条小鱼各自游动。光束穿过海面时折射，照亮漂浮的微粒。侧栏突出当前选中的对话，层级更清楚。
 
@@ -17,7 +13,7 @@ https://github.com/lh269401981-del/dsh-deep-whale/releases/download/v1.8.0/dsh-d
 ## 安装与升级
 
 1. **已有旧版**：先在深鲸设置点 **恢复原外观**，再到 **插件管理** 卸载旧版。仅停用不够。
-2. 在 **插件 → 添加插件** 粘贴上方固定版地址，核对包名和版本，按提示安装并启用。若无法直接添加，可尝试下载 `.tgz`，不解压，改填本机绝对路径。
+2. 在 **插件 → 添加插件** 输入随附的 `.tgz` 文件或解包后插件目录的本机绝对路径，核对包名和版本后按提示安装并启用。
 3. 打开 **设置 → 通用 → 深鲸**，点 **应用深鲸**。首次应用后才会出现鲸球；若曾隐藏，请打开 **显示悬浮球**。
 
 ### 鲸球 → 额度 → 开启额度联动
@@ -44,7 +40,7 @@ Motion pauses when you scroll up to read and resumes at the bottom. **Focus** pa
 ### Install or upgrade
 
 1. **Upgrading?** Choose **Restore original** in Deep Whale settings, then uninstall the old version in **Plugin Manager**. Disabling it alone is not enough.
-2. Paste the pinned URL into **Plugins → Add plugin**. Check the package name and version, then follow the prompts to install and enable it. If the URL fails, try downloading the `.tgz` and entering its absolute local path without unpacking it.
+2. In **Plugins → Add plugin**, enter the absolute local path to the supplied `.tgz` file or the unpacked plugin directory. Check the package name and version, then follow the prompts to install and enable it.
 3. Choose **Settings → General → Deep Whale → Apply Deep Whale**. The orb appears after the first application. If you hid it, turn on **Show floating orb**.
 
 ### Whale orb → Quota → Enable quota tracking

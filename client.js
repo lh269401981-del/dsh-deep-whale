@@ -90,15 +90,54 @@ const createSwimmer = /* Local Canvas2D engine; build.mjs replaces the factory a
     {box:[234,556,26,12,.36], x:.404,y:.146,rx:.077,ry:.018,phase:3.68,rate:.35,hz:1.63,size:23}
   ];
 
+  // The pale halos touch along two diagonals. Clip on their valleys in
+  // source coordinates, not by brightness (the sixth fish is very faint).
+  const pale = [
+    [103,514,38,25,.35], [138,497,45,30,.40],
+    [170,529,46,32,.45, [[170,529],[199,529],[216,553],[216,561],[170,561]]],
+    [212,513,41,30,.59, [[212,513],[253,513],[253,543],[238,543],[212,522]]],
+    [200,526,38,26,.55, [[200,526],[217,526],[238,543],[238,552],[216,552],[200,530]]],
+    [228,552,36,23,.43]
+  ];
+
+  function separateLight(image, sprites) {
+    const clean=buffer(SRC_W,SRC_H), g=clean.getContext('2d');
+    g.drawImage(image,0,0);
+    g.clearRect(96,489,178,95);
+    pale.forEach(([x,y,w,h,pitch,outline],i)=>{
+      const sprite=buffer(96,64), b=sprite.getContext('2d');
+      sprites.push(sprite);
+      b.translate(48,32);
+      b.rotate(-pitch);
+      const scale=76*Math.cos(pitch)/w;
+      b.scale(scale,scale);
+      b.translate(-x-w/2,-y-h/2);
+      if(outline) {
+        b.beginPath();
+        for(const [u,v] of outline) b.lineTo(u,v);
+        b.clip();
+      }
+      // Source-over repeats increase coverage without changing the original blue.
+      const layers=i===5 ? 4 : i===4 ? 2 : 1;
+      for(let n=0;n<layers;n++) b.drawImage(image,x,y,w,h,x,y,w,h);
+    });
+    return clean;
+  }
+
+  const lightRoutes=school.map((f,i)=>({...f,
+    x:[.091,.115,.226,.245,.358,.38][i], y:[.03,.108,.116,.022,.041,.126][i],
+    rx:.036+.002*i, ry:.014+.001*(i%3), size:f.size*1.22
+  }));
+
   function fishPose(i, t, width, height, scene) {
-    const f = school[i], seed = i * 2.39 + f.phase;
+    const f = (scene.light ? lightRoutes : school)[i], seed = i * 2.39 + f.phase;
     const glide = t * (.91 + i * .052) + seed;
     const a = f.phase + f.rate * (t + .34 * (Math.sin(glide) - Math.sin(seed)));
     const s = Math.sin(a), c = Math.cos(a);
     const near = .5 + .5 * Math.sin(.63 * a + seed);
     const length = f.size * clamp(width / 1024, .56, 1) * (.92 + .12 * near);
     const span = scene.width;
-    const rise = Math.min(span, height * 2.45);
+    const rise = scene.rise ?? Math.min(span, height * 2.45);
     const curl = .16 * Math.sin(2 * a + seed);
     const dx = span * f.rx * c;
     const dy = rise * f.ry * (s + .32 * Math.cos(2 * a + seed));
@@ -443,12 +482,31 @@ const createSwimmer = /* Local Canvas2D engine; build.mjs replaces the factory a
     var cycleTime = 0;
     var depth = Number(state.chat);
     var schoolTime = 0;
-    const sprites = [], followers = school.map(() => depth);
+    const sprites = {dark:[],light:[]}, followers = school.map(() => depth);
     const bent = buffer(96,64), pen = bent.getContext('2d');
 
+    function lightField() {
+      const h=layout.cssH, w=layout.imgW, band=state.fishBand;
+      // Fit the whole school, not individual fish, below a centered card or
+      // above the bottom seat. Leave space for the chat canvas's CSS drift.
+      const pad=16+Math.min(28, w*.035), drift=state.chat ? .065*h : 0;
+      let top=pad, bottom=h-pad-drift;
+      if(band && band.bottom>0 && band.top<h) {
+        const below=h-band.bottom;
+        if(below>=Math.min(.18*w, .28*h)+2*pad+drift || below>band.top) top=band.bottom+pad;
+        else bottom=band.top-pad-drift;
+      }
+      if(bottom-top<36 || w<145) return null;
+      const span=Math.min(w,(bottom-top)/.17);
+      return {light:true,width:w, rise:span, y:clamp(h*layout.lightRatio,top,bottom-.17*span)};
+    }
+
     function drawSchool() {
-      sprites.forEach((sprite,i) => {
-        const scene = view(followers[i]);
+      const light=state.theme==='light', field=light && lightField();
+      if(light && !field) return;
+      sprites[state.theme].forEach((sprite,i) => {
+        const mix=smooth(followers[i]);
+        const scene = light ? {...field,mix,y:field.y+.02*field.rise*mix} : view(followers[i]);
         const pose = fishPose(i, schoolTime, layout.cssW, layout.cssH, scene);
         // Shear in integer-aligned strips before rotating, avoiding hairline
         // seams. The wave reaches the narrow peduncle before the fork.
@@ -569,6 +627,10 @@ const createSwimmer = /* Local Canvas2D engine; build.mjs replaces the factory a
         state.gap = opts.gap;
         changed = true;
       }
+      if (has(opts,'fishBand') && state.fishBand !== opts.fishBand) {
+        state.fishBand=opts.fishBand;
+        changed=true;
+      }
       if (has(opts, 'dense')) {
         var dense = !!opts.dense;
         if (dense !== state.dense) {
@@ -643,8 +705,10 @@ const createSwimmer = /* Local Canvas2D engine; build.mjs replaces the factory a
         frameCtx = null;
       }
       bent.width=bent.height=0;
-      sprites.forEach(s=>{s.width=s.height=0;});
-      sprites.length=0;
+      for(const group of Object.values(sprites)) {
+        group.forEach(s=>{s.width=s.height=0;});
+        group.length=0;
+      }
       taps.length = 0;
       dust.length = 0;
       if(ocean) ocean.destroy();
@@ -679,11 +743,14 @@ const createSwimmer = /* Local Canvas2D engine; build.mjs replaces the factory a
       images[theme] = im;
       try { im.decoding = 'async'; } catch (e) {}
       im.onload = function () {
-        if (destroyed) return;
-        if (theme === 'dark') {
-          try { images.dark = refineEdges(separateSchool(im, sprites)); }
-          catch { sprites.length = 0; } // Fall back to the unmodified atlas.
-          im.onload = im.onerror = null;
+        if (destroyed || loaded[theme] || images[theme]!==im) return;
+        im.onload = im.onerror = null;
+        const group=sprites[theme];
+        try {
+          images[theme]=theme==='dark' ? refineEdges(separateSchool(im,group)) : separateLight(im,group);
+        } catch {
+          group.forEach(s=>{s.width=s.height=0;});
+          group.length=0; // Fall back to the unmodified atlas only.
         }
         loaded[theme] = true;
         atlases[theme] = null;
@@ -1182,7 +1249,10 @@ const createSwimmer = /* Local Canvas2D engine; build.mjs replaces the factory a
         if (sceneVisible) drawSchool();
         drawDust(ctx,W,H,true);
         if(ocean && ocean.bubble) drawBubbles(ocean.bubble,W,H,scene.mix);
-      } else drawLightDust();
+      } else {
+        if(atlas) drawSchool();
+        drawLightDust();
+      }
       drawTaps();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
@@ -2638,7 +2708,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         }
       }
 
-      return function Stage({ look, phase = 'idle', hold, pulse = 0, session, apiRef, scene = 'home', gap = null }) {
+      return function Stage({ look, phase = 'idle', hold, pulse = 0, session, apiRef, scene = 'home', gap = null, fishBand = null }) {
         const waterRef = React.useRef(null);
         const canvasRef = React.useRef(null);
         const blurredRef = React.useRef(false);
@@ -2648,7 +2718,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const prevPhaseRef = React.useRef(phase);
         const lastPatchRef = React.useRef('');
 
-        propsRef.current = { look, phase, hold, scene, gap };
+        propsRef.current = { look, phase, hold, scene, gap, fishBand };
 
         const dark = !(look && look.mode === 'light');
         const chat = scene === 'chat';
@@ -2667,6 +2737,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           const amountValue = Number(lk.amount);
           const patch = {
             gap: current.gap,
+            fishBand: current.fishBand,
             dense: current.scene === 'long',
             chat: current.scene === 'chat' || current.scene === 'long',
             theme: lk.mode === 'light' ? 'light' : 'dark',
@@ -2836,7 +2907,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           h('canvas', {
             ref: canvasRef,
             className: 'lh-dw-swimmer',
-            'data-build': '1.8.0-breath-r1',
+            'data-build': '1.8.1-breath-r1',
             'aria-hidden': 'true',
             style: {
               position: 'absolute',
@@ -2957,10 +3028,10 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         comfortDockOn: '吸边与闲置半收已开启',
         comfortDockOff: '吸边与闲置半收已关闭',
         comfortFailed: '静海设置失败，请稍后重试。',
-        versionLabel: 'v1.8.0 鲸息',
+        versionLabel: 'v1.8.1 鲸息',
         changelogShow: '更新日志',
         changelogHide: '收起日志',
-        changelogBody: '暗色「自动」模式下，从首页进入对话，巨鲸始终在画面中。鲸身边缘更柔和，尾旁六条小鱼各自游动。光束穿过海面时折射，照亮漂浮的微粒。侧栏突出当前选中的对话，层级更清楚。应用深鲸后，单击鲸球 → 额度。默认关闭，手动开启后才读取可选插件 dsh-quota 的同源快照。余额默认隐藏。手动刷新由该插件向平台请求，其后台刷新独立运行。没有数据源也能使用主题。',
+        changelogBody: '1.8.1 移除了会话标题前的六种装饰图标，保留原生状态标记。浅色模式保留原画鲸鱼和配色，鲸尾旁的六条浅蓝小鱼也能各自游动、摆尾。暗色「自动」模式下，从首页进入对话，巨鲸始终在画面中。鲸身边缘更柔和，尾旁六条小鱼各自游动。光束穿过海面时折射，照亮漂浮的微粒。侧栏突出当前选中的对话，层级更清楚。应用深鲸后，单击鲸球 → 额度。默认关闭，手动开启后才读取可选插件 dsh-quota 的同源快照。余额默认隐藏。手动刷新由该插件向平台请求，其后台刷新独立运行。没有数据源也能使用主题。',
         viewReleases: '查看公开版本 ↗',
       },
       en: {
@@ -3064,10 +3135,10 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         comfortDockOn: 'Edge docking and idle tuck on',
         comfortDockOff: 'Edge docking and idle tuck off',
         comfortFailed: 'Could not update Quiet Sea settings. Try again in a moment.',
-        versionLabel: 'v1.8.0 Whale Breath',
+        versionLabel: 'v1.8.1 Whale Breath',
         changelogShow: 'Changelog',
         changelogHide: 'Hide changelog',
-        changelogBody: 'In dark mode with Auto selected, the whale stays in view from Home to chat. Its outline is softer, and six fish swim independently beside its tail. Light refracts at the surface and catches drifting particles. The sidebar highlights the selected chat and makes the hierarchy clearer. Apply Deep Whale, then click the orb → Quota. Off by default. Enable it to read same-origin snapshots from the optional dsh-quota plugin. Balance is hidden by default. That plugin contacts the platform for manual refreshes and runs its own background refresh independently. The theme works without it.',
+        changelogBody: '1.8.1 removes the six decorative icons before chat titles and keeps native status indicators. Light mode keeps the original whale and colors. The six pale blue fish beside its tail now swim and flick their tails independently, too. In dark mode with Auto selected, the whale stays in view from Home to chat. Its outline is softer, and six fish swim independently beside its tail. Light refracts at the surface and catches drifting particles. The sidebar highlights the selected chat and makes the hierarchy clearer. Apply Deep Whale, then click the orb → Quota. Off by default. Enable it to read same-origin snapshots from the optional dsh-quota plugin. Balance is hidden by default. That plugin contacts the platform for manual refreshes and runs its own background refresh independently. The theme works without it.',
         viewReleases: 'View public releases ↗',
       },
     };
@@ -5168,6 +5239,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const quiet = useQuietPaused(root, enabled === true);
         const [long, setLong] = React.useState(false);
         const [gap, setGap] = React.useState(null);
+        const [fishBand, setFishBand] = React.useState(null);
         const auto = scene === 'auto' && look.mode === 'dark';
         const paused = quiet || (scene === 'auto' && !hero && !!state.reading);
         React.useLayoutEffect(() => {
@@ -5180,7 +5252,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           }
           setEnabled(true);
           const scroll = body.querySelector('[data-conversation-scroll]');
-          if (!scroll) { setLong(false); setGap(null); return; }
+          if (!scroll) { setLong(false); setGap(null); setFishBand(null); return; }
           let raf = null, flow, seat;
           const schedule = () => { if (raf === null) raf = win.requestAnimationFrame(measure); };
           const observer = new win.ResizeObserver(schedule);
@@ -5210,6 +5282,12 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
               const bottom = Math.min(box.height, seat.getBoundingClientRect().top - box.top) - (hero ? 0 : 24);
               setGap(old => old?.top === top && old.bottom === bottom ? old : {top,bottom});
             } else setGap(null);
+            if (look.mode === 'light' && seat) {
+              const card = seat.querySelector?.('[data-composer-card]') || seat;
+              const bounds = card.getBoundingClientRect();
+              const top = bounds.top - box.top, bottom = bounds.bottom - box.top;
+              setFishBand(old => old?.top === top && old.bottom === bottom ? old : {top,bottom});
+            } else setFishBand(null);
             const protect = !hero && !dense && rect && rect.height > 0;
             // Nudge toward the wider gutter and the gap above the composer.
             const gutter = protect ? (box.right - rect.right) - (rect.left - box.left) : 0;
@@ -5228,7 +5306,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             observer.disconnect();
             changes.disconnect();
           };
-        }, [hero, state.session, scene, auto, enabled]);
+        }, [hero, state.session, scene, auto, enabled, look.mode]);
 
         const stageLook = state.phase === 'typing' && look.motion === 'full'
           ? {...look, motion:'calm'} : look;
@@ -5288,7 +5366,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           'data-ink':look.mode, 'data-phase':state.phase,'data-paused':String(paused),'aria-hidden':true},
           enabled && h('style', null, glass),
           enabled && h(Stage, {look:stageLook, scene:hero || scene === 'classic' ? 'home' : long ? 'long' : 'chat',
-            gap:auto && !long ? gap : null, phase:state.phase, hold:paused, pulse:state.pulse, session:state.session, apiRef}));
+            gap:auto && !long ? gap : null, fishBand, phase:state.phase, hold:paused, pulse:state.pulse, session:state.session, apiRef}));
       }
 
       function Frame(props) {
@@ -7229,25 +7307,12 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     return { orbMessages, orbPrefs, loadOrb, saveOrb, orbBox, offsetOrb, displayOrb, orbPanelBox, orbGesture, ORB_CANVAS_PX, ORB_FPS, ORB_FRAME_MS, ORB_CALM_RATE, ORB_CLIP_RADIUS, ORB_DOCK_IDLE_MS, ORB_TUCK_PERCENT, orbComfort, snapOrb, orbDockEdge, orbMotion, orbPlayback, drawOrbFrame, startOrbLoop, makeOrb };
   })();
   const sidebarModule = (() => {
-    // Wave, sail, scallop, fish, anchor, whale tail. Only the path leaves the picker.
-    const marks = [
-      'M2 14Q6 4 14 5Q20 5 21 11Q15 7 13 12T22 17M2 18Q6 16 9 18T16 19',
-      'M12 3L4 14H12ZM15 7V14H20ZM3 17H21L18 21H6Z',
-      'M9 21L3 13C0 3 11 2 12 4C16 1 24 7 21 13L15 21ZM12 5V17M6 9L10 17M18 9L14 17',
-      'M7 12Q14 2 22 12Q14 22 7 12L2 17V7ZM17 11V11.4',
-      'M15 6A3 3 0 1 1 9 6A3 3 0 1 1 15 6M12 9V21M7 12H17M3 15Q5 20 12 21Q19 20 21 15M3 18V15H6M18 15H21V18',
-      'M10 20Q11 15 7 14Q2 12 2 5Q9 5 12 10Q15 5 22 5Q22 12 17 14Q13 15 14 20Z',
-    ];
-
     function oceanCss(dark) {
       const side = '[data-slot="sidebar"]';
       const row = `${side} [data-sidebar-list-area] [data-row-key]`;
       const selected = `${row}:is([aria-selected="true"],:has([aria-selected="true"]))`;
       const action = `${side} [data-slot="sidebar.session.action"] [data-whale-wide="true"] [data-slot-children="sidebar.session.action"] button:enabled:not([aria-disabled="true"])`;
       const card = '[data-composer-card]:has(.lh-dw-seat)';
-      // rc.1 retains an empty data-slot-item for a null clock. Only reveal our
-      // default-hidden SVG when no other list item renders content, in either order.
-      const vacant = '[data-slot="sidebar.session.row.leading"]:not(:has([data-slot-error],[data-session-schedule-mark],[data-slot-item]:not(:empty) ~ [data-slot-item]:not(:empty)))';
       return `@media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
         ${side} [data-sidebar-scrollport] {
           background-image:linear-gradient(162deg,${dark ? '#0a2440,#061932 38%,#021127 78%,#04172c' : '#edf7ff,#f6fbff 70%,#e7f3fc'});
@@ -7259,10 +7324,6 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           background-image:linear-gradient(90deg,${dark ? '#235275a6,#1d476779 63%' : '#aadcf594,#cce8fa70'},transparent);
           font-weight:500;
         }
-        ${side} ${vacant} [data-slot-item] svg.lh-dw-current {
-          display:block!important;pointer-events:none;color:${dark ? '#93bad4' : '#436d87'};
-        }
-        ${selected} svg.lh-dw-current {stroke:${dark ? '#81e3fa' : '#00668b'}}
         ${action} {
           background:linear-gradient(105deg,#b4dff1,#90c5e3);color:#072844;
           border-radius:10px;font-weight:500;gap:8px;padding-block:6px;
@@ -7291,18 +7352,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       function Action({ wide, children }) {
         return h('span', { style: { display: 'contents' }, 'data-whale-wide': wide === true }, children);
       }
-      function Leading({ sessionId }) {
-        if (typeof sessionId !== 'string' || !sessionId) return null;
-        let index = 0;
-        for (let i = Math.max(0, sessionId.length - 32); i < sessionId.length; i++) {
-          index = (index * 31 + sessionId.charCodeAt(i)) % marks.length;
-        }
-        return h('svg', { className: 'lh-dw-current', style: { display: 'none' }, width: 16, height: 16,
-          viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.65,
-          strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, focusable: 'false' },
-        h('path', { d: marks[index] }));
-      }
-      return { Shell, Leading, Action };
+      return { Shell, Action };
     }
     return { makeSidebar };
   })();
@@ -7344,7 +7394,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
               ...makeLevelUI(React),
             };
             const Orb = makeOrb(React, Bundle, images, storage, messages.zh, studio, drawPod, levels);
-            const { Shell, Leading, Action } = makeSidebar(React, studio, Orb);
+            const { Shell, Action } = makeSidebar(React, studio, Orb);
             ctx.slots.inject('settings.general.item', () =>
               ctx.slots.register(
                 {
@@ -7379,7 +7429,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
               ctx.slots.register(
                 {
                   name: 'conversation.input.overlay',
-                  id: 'lihao-deep-whale-tide-1.8.0-breath-r1',
+                  id: 'lihao-deep-whale-tide-1.8.1-breath-r1',
                   locale: ns,
                 },
                 Tide,
@@ -7387,14 +7437,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             );
             ctx.slots.inject('shell.overlay', () =>
               ctx.slots.register(
-                { name: 'shell.overlay', id: 'lihao-deep-whale-orb-1.8.0-breath-r1', locale: ns },
+                { name: 'shell.overlay', id: 'lihao-deep-whale-orb-1.8.1-breath-r1', locale: ns },
                 Shell,
-              ),
-            );
-            ctx.slots.inject('sidebar.session.row.leading', () =>
-              ctx.slots.register(
-                { name: 'sidebar.session.row.leading', id: 'lihao-deep-whale-leading', order: 90, locale: ns },
-                Leading,
               ),
             );
             ctx.slots.inject('sidebar.session.action', () =>
