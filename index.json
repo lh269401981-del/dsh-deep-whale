@@ -5,8 +5,8 @@
     "zh": "深鲸"
   },
   "description": {
-    "en": "Quiet Sea 1.5.0 adds separate light and dark drafts, undo and built-in previews. Apply the desktop theme to show the orb. Dock it at an edge or Shift-click for Focus: colors and a still orb. Preferences stay local. No chat text is read and no network requests are made.",
-    "zh": "静海 1.5.0 桌面主题：深浅色独立草稿，可撤销，用内置示例预览。应用后显示悬浮球，贴边闲置时自动收起一半。按住 Shift 点击球切换专注，只留配色与静止球。偏好仅存本机，不读聊天正文，不联网。"
+    "en": "Tides 1.6.0 is a desktop theme. The whale rests when you scroll up, or you can keep just the waterline. Click the orb for Focus, light or dark mode and motion. Preferences stay local. No chat text is read and there are no automatic network requests.",
+    "zh": "潮汐 1.6.0 桌面主题：上翻阅读时鲸会停游，也可仅保留水线。单击悬浮球切换专注、明暗和动效。偏好仅存本机，不读取聊天正文，不自动联网。"
   },
   "plugins": [
     {
@@ -16,14 +16,26 @@
         "zh": "深鲸"
       },
       "description": {
-        "en": "Quiet Sea 1.5.0 adds separate light and dark drafts, undo and built-in previews. Apply the desktop theme to show the orb. Dock it at an edge or Shift-click for Focus: colors and a still orb. Preferences stay local. No chat text is read and no network requests are made.",
-        "zh": "静海 1.5.0 桌面主题：深浅色独立草稿，可撤销，用内置示例预览。应用后显示悬浮球，贴边闲置时自动收起一半。按住 Shift 点击球切换专注，只留配色与静止球。偏好仅存本机，不读聊天正文，不联网。"
+        "en": "Tides 1.6.0 is a desktop theme. The whale rests when you scroll up, or you can keep just the waterline. Click the orb for Focus, light or dark mode and motion. Preferences stay local. No chat text is read and there are no automatic network requests.",
+        "zh": "潮汐 1.6.0 桌面主题：上翻阅读时鲸会停游，也可仅保留水线。单击悬浮球切换专注、明暗和动效。偏好仅存本机，不读取聊天正文，不自动联网。"
       },
       "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNiIgaGVpZ2h0PSIzNiIgdmlld0JveD0iMCAwIDM2IDM2Ij4KICA8cGF0aCBkPSJNNC41IDIxLjZjMi4zLTYuNCA5LjItMTAuMSAxNS44LTggMi44LjkgNS4xIDIuOCA2LjQgNS40IDEuNC0uNSAyLjgtMS42IDMuOC0zLjEuOCAzLjItLjMgNi4zLTIuOCA4LjUtMy4xIDIuOC04LjMgMy42LTEzLjEgMi4yLTMuNy0xLjEtNy4xLTMtMTAuMS01eiIgZmlsbD0iIzI1NjNFQiIvPgogIDxwYXRoIGQ9Ik0xMS44IDI0LjZjNC4xIDEuNSA4LjYgMS40IDEyLjQtLjMiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzkzQzVGRCIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgogIDxjaXJjbGUgY3g9IjEzLjIiIGN5PSIxOS44IiByPSIxIiBmaWxsPSIjRUZGNkZGIi8+CiAgPHBhdGggZD0iTTE3LjggMTEuNmMuMS0yIC45LTMuNSAyLjQtNC43TTE3LjggMTEuNmMtMS4xLTEuNS0yLjUtMi4zLTQuMi0yLjUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzYwQTVGQSIgc3Ryb2tlLXdpZHRoPSIxLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K",
       "repository": {
         "url": "https://github.com/lh269401981-del/dsh-deep-whale"
       },
       "versions": [
+        {
+          "version": "1.6.0",
+          "publishTimestamp": 1798517592,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lh269401981-del/dsh-deep-whale",
+            "commit": "a2dda021b5778dac4f8e47d2d449de3ef2097cad"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.5 || ^0.4.0-rc.1"
+          }
+        },
         {
           "version": "1.5.0",
           "publishTimestamp": 1798511742,
