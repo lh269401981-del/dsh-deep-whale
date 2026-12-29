@@ -1,7 +1,7 @@
 {
   "name": "@lihao/dsh-deep-whale",
-  "version": "1.7.0",
-  "description": "深鲸 · 潮位：桌面海洋主题，鲸球额度默认关闭。Deep Whale · Tide Gauge is a desktop ocean theme with an opt-in quota display via the optional dsh-quota plugin.",
+  "version": "1.8.0",
+  "description": "深鲸 · 鲸息：暗色自动模式下，巨鲸常驻首页与对话。Deep Whale · Whale Breath keeps the whale in view on Home and in chat in dark Auto mode. Desktop only. Optional quota tracking is off by default.",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -10,7 +10,7 @@
     "theme",
     "blue-whale",
     "deep-whale",
-    "tide-gauge",
+    "whale-breath",
     "quota"
   ],
   "homepage": "https://github.com/lh269401981-del/dsh-deep-whale",

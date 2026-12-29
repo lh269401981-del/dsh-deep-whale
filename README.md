@@ -1,16 +1,18 @@
-# 深鲸 1.7.0 · 潮位 / Deep Whale · Tide Gauge
+# 深鲸 1.8.0 · 鲸息 / Deep Whale · Whale Breath
 
 `@lihao/dsh-deep-whale` · DeepSeek Harness `^0.3.0-rc.5 || ^0.4.0-rc.1` · 仅桌面端 / Desktop only
 
 首选固定版 / Recommended pinned package:
 
 ```text
-https://github.com/lh269401981-del/dsh-deep-whale/releases/download/v1.7.0/dsh-deep-whale-1.7.0.tgz
+https://github.com/lh269401981-del/dsh-deep-whale/releases/download/v1.8.0/dsh-deep-whale-1.8.0.tgz
 ```
 
 [长期地址 / Latest package](https://github.com/lh269401981-del/dsh-deep-whale/releases/latest/download/dsh-deep-whale.tgz) · [独立索引 / Standalone index](https://raw.githubusercontent.com/lh269401981-del/dsh-deep-whale/main/index.json)
 
-深鲸是 DeepSeek Harness 的第三方桌面主题。自动模式下，鲸在首页缓游，进入对话后游向留白处。上翻阅读时它会停下，回到底部再继续。选 **仅水线** 可隐藏大鲸，只留输入框里的水线。
+深鲸是 DeepSeek Harness 的第三方桌面主题。暗色「自动」模式下，从首页进入对话，巨鲸始终在画面中。鲸身边缘更柔和，尾旁六条小鱼各自游动。光束穿过海面时折射，照亮漂浮的微粒。侧栏突出当前选中的对话，层级更清楚。
+
+上翻阅读时动效暂停，回到底部继续。**专注** 保留配色并暂停动效；也可选择 **静止**，或用 **仅水线** 隐藏巨鲸、保留输入框水线。浅色沿用原有画面。
 
 ## 安装与升级
 
@@ -35,7 +37,9 @@ https://github.com/lh269401981-del/dsh-deep-whale/releases/download/v1.7.0/dsh-d
 
 ## English
 
-Deep Whale is a third-party desktop theme for DeepSeek Harness. In Auto, the whale glides across Home and moves into open space in chat. It rests when you scroll up and resumes at the bottom. Choose **Waterline only** to hide the whale and keep the waterline in the composer.
+Deep Whale is a third-party desktop theme for DeepSeek Harness. In dark mode with Auto selected, the whale stays in view from Home to chat. Its outline is softer, and six fish swim independently beside its tail. Light refracts at the surface and catches drifting particles. The sidebar highlights the selected chat and makes the hierarchy clearer.
+
+Motion pauses when you scroll up to read and resumes at the bottom. **Focus** pauses motion without changing your colors. You can also choose **Still** or use **Waterline only** to hide the whale and keep the composer waterline. Light mode retains its own design.
 
 ### Install or upgrade
 

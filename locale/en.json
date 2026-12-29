@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Deep Whale · Tide Gauge",
-    "description": "Desktop ocean theme. Third-party orbs are unaffected. Settings → General → Deep Whale → Apply Deep Whale, then click the whale orb → Quota. Only opt-in enables same-origin snapshot reads from the optional dsh-quota plugin. Balance is hidden by default. That plugin contacts the platform for manual refreshes and handles background refresh independently. Deep Whale collects no keys or chats and works without a quota source."
+    "title": "Deep Whale · Whale Breath",
+    "description": "Desktop only. In dark Auto mode, the whale stays on Home and in chat as six fish swim by its tail. Quota tracking is off by default. Deep Whale never reads typed text or chat messages. Third-party orbs are unaffected. Settings → General → Deep Whale → Apply Deep Whale, then click the whale orb → Quota. Only opt-in enables same-origin snapshot reads from the optional dsh-quota plugin. Balance is hidden by default. That plugin contacts the platform for manual refreshes and handles background refresh independently. Deep Whale collects no keys or chats and works without a quota source."
   }
 }
