@@ -105,6 +105,7 @@ const createSwimmer = /* Deep-sea H5 giant whale swimmer. Native Canvas2D, no de
     var state = {
       theme: 'dark',
       motion: 'full',
+      hold: false,
       amount: 75,
       busy: false,
       dense: false
@@ -207,6 +208,12 @@ const createSwimmer = /* Deep-sea H5 giant whale swimmer. Native Canvas2D, no de
         }
       }
 
+      // A reading hold changes only scheduling, never the current pose or pixels.
+      if (has(opts, 'hold') && typeof opts.hold === 'boolean' && opts.hold !== state.hold) {
+        state.hold = opts.hold;
+        if (state.hold) stopLoop();
+        else if (!changed) startLoop();
+      }
       if (!changed) return api;
 
       if (state.motion !== prevMotion) {
@@ -230,7 +237,7 @@ const createSwimmer = /* Deep-sea H5 giant whale swimmer. Native Canvas2D, no de
     }
 
     function tap(x, y) {
-      if (destroyed || state.motion === 'off' || isHidden() || !layout.valid) return;
+      if (destroyed || state.hold || state.motion === 'off' || isHidden() || !layout.valid) return;
       var px = Number(x);
       var py = Number(y);
       if (!isFinite(px) || !isFinite(py)) return;
@@ -493,7 +500,7 @@ const createSwimmer = /* Deep-sea H5 giant whale swimmer. Native Canvas2D, no de
     // ------------------------------------------------------------------
 
     function startLoop() {
-      if (destroyed || rafId !== null || state.motion === 'off' || isHidden()) return;
+      if (destroyed || state.hold || rafId !== null || state.motion === 'off' || isHidden()) return;
       if (typeof window.requestAnimationFrame !== 'function') return;
       lastTs = null;
       rafId = window.requestAnimationFrame(tick);
@@ -513,7 +520,7 @@ const createSwimmer = /* Deep-sea H5 giant whale swimmer. Native Canvas2D, no de
 
     function tick(ts) {
       rafId = null;
-      if (destroyed || state.motion === 'off' || isHidden()) return;
+      if (destroyed || state.hold || state.motion === 'off' || isHidden()) return;
       if (typeof ts !== 'number') {
         ts = (window.performance && typeof window.performance.now === 'function')
           ? window.performance.now() : Date.now();
@@ -873,9 +880,12 @@ const createSwimmer = /* Deep-sea H5 giant whale swimmer. Native Canvas2D, no de
     return api;
   };
 })();
-const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, drawPod, orbPrefs, loadOrb, saveOrb, orbBox, offsetOrb, orbPanelBox, orbGesture, ORB_CANVAS_PX, ORB_FPS, ORB_FRAME_MS, ORB_CALM_RATE, ORB_CLIP_RADIUS, orbMotion, orbPlayback, drawOrbFrame, startOrbLoop, makeOrb } = (() => {
+const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, drawPod, orbPrefs, loadOrb, saveOrb, orbBox, offsetOrb, orbPanelBox, orbGesture, ORB_CANVAS_PX, ORB_FPS, ORB_FRAME_MS, ORB_CALM_RATE, ORB_CLIP_RADIUS, ORB_DOCK_IDLE_MS, ORB_TUCK_PERCENT, orbComfort, snapOrb, orbDockEdge, orbMotion, orbPlayback, drawOrbFrame, startOrbLoop, makeOrb } = (() => {
   const core = (() => {
     const STORAGE_KEY = '@lihao/dsh-deep-whale:v1';
+    const COMFORT_KEY = '@lihao/dsh-deep-whale:comfort:v1';
+    const COMFORT_KEYS = ['focus', 'orbVisible', 'dock'];
+    const COMFORT_DEFAULTS = { focus: false, orbVisible: true, dock: true };
     const DARK_ID = 'lihao-whale-dark';
     const LIGHT_ID = 'lihao-whale-light';
     const ID_BY_MODE = { dark: DARK_ID, light: LIGHT_ID };
@@ -1318,8 +1328,32 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       return fallback;
     }
 
+    function readStoredComfort(storage) {
+      const state = { ...COMFORT_DEFAULTS };
+      if (!storage || typeof storage.getItem !== 'function') return state;
+      let raw;
+      try {
+        raw = storage.getItem(COMFORT_KEY);
+      } catch {
+        return state;
+      }
+      if (typeof raw !== 'string' || raw.length === 0) return state;
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return state;
+      }
+      if (!isPlainObject(parsed)) return state;
+      for (const key of COMFORT_KEYS) {
+        if (typeof parsed[key] === 'boolean') state[key] = parsed[key];
+      }
+      return state;
+    }
+
     function createWhale(ctx, storage) {
       const loaded = readStoredState(storage);
+      const comfortState = readStoredComfort(storage);
       const optionState = {
         dark: cloneOptions(loaded.options.dark),
         light: cloneOptions(loaded.options.light),
@@ -1385,6 +1419,46 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             // A failing subscriber must not break theme operations.
           }
         }
+      }
+
+      function persistComfort() {
+        if (!storage || typeof storage.setItem !== 'function') return false;
+        try {
+          storage.setItem(COMFORT_KEY, JSON.stringify({
+            focus: comfortState.focus,
+            orbVisible: comfortState.orbVisible,
+            dock: comfortState.dock,
+          }));
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      function comfort() {
+        return {
+          focus: comfortState.focus,
+          orbVisible: comfortState.orbVisible,
+          dock: comfortState.dock,
+        };
+      }
+
+      function setComfort(patch) {
+        if (disposed || !isPlainObject(patch)) return { ok: false, saved: false };
+        let accepted = false;
+        let changed = false;
+        for (const key of COMFORT_KEYS) {
+          if (!hasOwn(patch, key) || typeof patch[key] !== 'boolean') continue;
+          accepted = true;
+          if (comfortState[key] !== patch[key]) {
+            comfortState[key] = patch[key];
+            changed = true;
+          }
+        }
+        if (!accepted) return { ok: false, saved: false };
+        const saved = persistComfort();
+        if (changed) notify();
+        return { ok: true, saved };
       }
 
       function subscribe(listener) {
@@ -1775,7 +1849,11 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         originalPref = null;
         initialRestore = null;
         skinFontChanged = false;
-        const saved = persistState();
+        const hadFocus = comfortState.focus;
+        if (hadFocus) comfortState.focus = false;
+        const themeSaved = persistState();
+        const comfortSaved = hadFocus ? persistComfort() : true;
+        const saved = themeSaved && comfortSaved;
         notify();
         return { ok: true, saved };
       }
@@ -1926,6 +2004,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         active,
         subscribe,
         revision,
+        comfort,
+        setComfort,
       };
     }
     return { createWhale };
@@ -1947,15 +2027,16 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         }
       }
 
-      return function Stage({ look, phase = 'idle', pulse = 0, session, apiRef }) {
+      return function Stage({ look, phase = 'idle', hold, pulse = 0, session, apiRef }) {
         const canvasRef = React.useRef(null);
+        const blurredRef = React.useRef(false);
         const instanceRef = React.useRef(null);
-        const propsRef = React.useRef({ look, phase });
+        const propsRef = React.useRef({ look, phase, hold });
         const mediaRef = React.useRef({ reduced: false, forced: false });
         const prevPhaseRef = React.useRef(phase);
         const lastPatchRef = React.useRef('');
 
-        propsRef.current = { look, phase };
+        propsRef.current = { look, phase, hold };
 
         const dark = !(look && look.mode === 'light');
 
@@ -1973,6 +2054,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           const patch = {
             theme: lk.mode === 'light' ? 'light' : 'dark',
             motion: media.reduced || media.forced || ph === 'pause' ? 'off' : requested,
+            hold: current.hold === true || blurredRef.current,
             amount: Number.isFinite(amountValue) ? amountValue : 0,
             busy: ph === 'running' || ph === 'dive',
           };
@@ -2013,10 +2095,25 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             reduced: !!(reducedMql && reducedMql.matches),
             forced: !!(forcedMql && forcedMql.matches),
           };
+          const cleanups = [];
+          // Live supplies its own hold; standalone previews own window focus.
+          if (hold === undefined) {
+            const target = docWin || win;
+            blurredRef.current = doc?.hasFocus?.() === false;
+            function setBlurred(value) {
+              blurredRef.current = value;
+              apply(instanceRef.current);
+            }
+            const blur = () => setBlurred(true);
+            const focus = () => setBlurred(false);
+            target?.addEventListener?.('blur', blur);
+            target?.addEventListener?.('focus', focus);
+            cleanups.push(() => target?.removeEventListener?.('blur', blur));
+            cleanups.push(() => target?.removeEventListener?.('focus', focus));
+          }
           lastPatchRef.current = '';
           apply(api);
 
-          const cleanups = [];
           function listen(mql) {
             if (!mql) return;
             const onChange = () => {
@@ -2058,14 +2155,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           };
         }, []);
 
-        React.useEffect(() => {
+        React.useLayoutEffect(() => {
           apply(instanceRef.current);
         });
 
         React.useEffect(() => {
           const previous = prevPhaseRef.current;
           prevPhaseRef.current = phase;
-          if (phase !== 'dive' || previous === 'dive') return;
+          if (hold || blurredRef.current || phase !== 'dive' || previous === 'dive') return;
           const canvas = canvasRef.current;
           const api = instanceRef.current;
           if (!canvas || !api || typeof api.tap !== 'function') return;
@@ -2085,7 +2182,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           } catch (error) {
             /* ignore */
           }
-        }, [phase]);
+        }, [phase, hold]);
 
         return h(
           'div',
@@ -2108,7 +2205,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           h('canvas', {
             ref: canvasRef,
             className: 'lh-dw-swimmer',
-            'data-build': '1.4.0-gentle-r2',
+            'data-build': '1.5.0-quiet-r1',
             'aria-hidden': 'true',
             style: {
               position: 'absolute',
@@ -2128,9 +2225,9 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     const messages = {
       zh: {
         title: '深鲸',
-        orbHint: '深鲸 · 点击调节，拖动或用方向键移动',
-        orbHover: '深鲸 · 点击调节，拖动移位',
-        orbKeys: '深鲸 · 回车调节，方向键移动',
+        orbHint: '深鲸 · 单击打开设置，拖动或用方向键移动，Shift+单击切换专注',
+        orbHover: '深鲸 · 单击打开设置，拖动移位，Shift+单击切换专注',
+        orbKeys: '深鲸 · 回车打开设置，方向键移动，Shift+回车切换专注',
         orbX: '水平位置',
         orbY: '垂直位置',
         orbClose: '关闭深鲸设置',
@@ -2183,12 +2280,45 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         apply: '应用',
         storageUnavailable: '；本机存储不可用，刷新后可能不会保留。',
         storageNote: '只在这里记住，不跨设备同步。',
+        undo: '撤销',
+        sceneLabel: '预览场景',
+        sceneHome: '首页',
+        sceneChat: '对话',
+        sceneLong: '长文与代码',
+        sampleHomeTitle: '欢迎回来，今天聊什么？',
+        sampleChatUser: '几点去看海？',
+        sampleChatReply: '傍晚吧，正好赶上日落。',
+        sampleLongTitle: '潮汐观察笔记',
+        sampleLongBody: '退潮后，礁石慢慢露出水面。',
+        sampleCode: 'const tide = "low";',
+        focusHint: '专注模式仅保留配色，关闭后可试演。',
+        orbRecovery: '隐藏悬浮球后，可在通用设置或插件设置中找回。',
+        comfortLabel: '静海',
+        comfortNote: '开关即时生效，不会应用草稿。',
+        comfortFocus: '专注',
+        comfortOrb: '显示悬浮球',
+        comfortDock: '吸边与闲置半收',
+        comfortOn: '开',
+        comfortOff: '关',
+        comfortApplyFirst: '主题尚未应用，应用后静海设置才会在对话中生效。',
+        comfortFocusOn: '专注已开启',
+        comfortFocusOff: '专注已关闭',
+        comfortOrbShown: '已开启悬浮球显示选项',
+        comfortOrbHidden: '已关闭悬浮球显示选项',
+        comfortDockOn: '吸边与闲置半收已开启',
+        comfortDockOff: '吸边与闲置半收已关闭',
+        comfortFailed: '静海设置失败，请稍后重试。',
+        versionLabel: 'v1.5.0 静海',
+        changelogShow: '更新日志',
+        changelogHide: '收起日志',
+        changelogBody: '本地记录：深浅草稿独立并可撤销上一步；预览可切换首页、对话、长文与代码样例；新增专注、悬浮球与吸边即时控制。仅随插件提供，不联网检查更新。',
+        viewReleases: '查看公开版本 ↗',
       },
       en: {
         title: 'Deep Whale',
-        orbHint: 'Deep Whale · Click to adjust, drag or use arrow keys to move',
-        orbHover: 'Deep Whale · Click to adjust, drag to move',
-        orbKeys: 'Deep Whale · Enter to adjust, arrows to move',
+        orbHint: 'Deep Whale · Click to open settings, drag or use arrow keys to move, Shift+click toggles Focus',
+        orbHover: 'Deep Whale · Click to open settings, drag to move, Shift+click toggles Focus',
+        orbKeys: 'Deep Whale · Enter opens settings, arrows move, Shift+Enter toggles Focus',
         orbX: 'Horizontal position',
         orbY: 'Vertical position',
         orbClose: 'Close Deep Whale settings',
@@ -2241,6 +2371,39 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         apply: 'Apply',
         storageUnavailable: ' — storage unavailable; may not persist after reload.',
         storageNote: 'Saved here only. Not synced across devices.',
+        undo: 'Undo',
+        sceneLabel: 'Preview scene',
+        sceneHome: 'Home',
+        sceneChat: 'Chat',
+        sceneLong: 'Long text & code',
+        sampleHomeTitle: 'Welcome back. What’s on your mind?',
+        sampleChatUser: 'When shall we go?',
+        sampleChatReply: 'Just in time for sunset.',
+        sampleLongTitle: 'Tide notes',
+        sampleLongBody: 'As the tide falls, rocks emerge.',
+        sampleCode: 'const tide = "low";',
+        focusHint: 'Focus keeps only colors. Turn it off to rehearse.',
+        orbRecovery: 'Show a hidden orb again in General or plugin settings.',
+        comfortLabel: 'Quiet Sea',
+        comfortNote: 'Instant switches, separate from Apply.',
+        comfortFocus: 'Focus',
+        comfortOrb: 'Show floating orb',
+        comfortDock: 'Dock & idle tuck',
+        comfortOn: 'On',
+        comfortOff: 'Off',
+        comfortApplyFirst: 'Theme not applied yet. Apply it to use Quiet Sea in chats.',
+        comfortFocusOn: 'Focus on',
+        comfortFocusOff: 'Focus off',
+        comfortOrbShown: 'Orb visibility enabled',
+        comfortOrbHidden: 'Orb visibility disabled',
+        comfortDockOn: 'Edge docking and idle tuck on',
+        comfortDockOff: 'Edge docking and idle tuck off',
+        comfortFailed: 'Could not update Quiet Sea settings. Try again in a moment.',
+        versionLabel: 'v1.5.0 Quiet Sea',
+        changelogShow: 'Changelog',
+        changelogHide: 'Hide changelog',
+        changelogBody: 'Local notes: separate dark and light drafts with undo; preview samples for home, chat, long text and code; instant Focus, orb and docking controls. Bundled with the plugin; no network update checks.',
+        viewReleases: 'View public releases ↗',
       },
     };
 
@@ -2256,6 +2419,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       const DIVE_MS = 1150;
       const RUNNING_MS = 1500;
       const SETTLE_MS = 1100;
+      const SCENES = ['home', 'chat', 'long'];
+      const COMFORT_DEFAULTS = { focus: false, orbVisible: true, dock: true };
+      const COMFORT_ITEMS = [
+        { key: 'focus', labelKey: 'comfortFocus' },
+        { key: 'orbVisible', labelKey: 'comfortOrb' },
+        { key: 'dock', labelKey: 'comfortDock' },
+      ];
+      const RELEASES_URL = 'https://github.com/lh269401981-del/dsh-deep-whale/releases';
 
       const FALLBACK_DEFAULTS = {
         dark: { accent: '#91c9ff', canvas: '#050d1b', amount: AMOUNT_DEFAULT, motion: 'full' },
@@ -2485,7 +2656,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     .lh-dw-panel-replay:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
     .lh-dw-panel-colors { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
     .lh-dw-panel-color-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; min-height: 34px; }
-    .lh-dw-panel-label { flex: 0 0 46px; min-width: 0; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--dsw-alias-label-primary); white-space: nowrap; }
+    .lh-dw-panel-label { flex: 0 0 46px; min-width: max-content; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--dsw-alias-label-primary); white-space: nowrap; }
     .lh-dw-panel-dots { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
     .lh-dw-panel-dot-btn {
       display: inline-flex;
@@ -2638,6 +2809,104 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     .lh-dw-panel-btn-primary:not(:disabled):hover { opacity: 0.9; }
     .lh-dw-panel-btn-primary:not(:disabled):active { opacity: 0.82; }
     .lh-dw-panel .lh-dw-panel-btn:disabled { opacity: 1; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-overlay); border-color: var(--dsw-alias-border-l1); cursor: default; }
+    .lh-dw-panel-scenes { display: flex; min-width: 0; max-width: 100%; }
+    .lh-dw-panel-scenes .lh-dw-panel-segmented { flex: 1 1 auto; flex-wrap: wrap; }
+    .lh-dw-panel-scenes .lh-dw-panel-segment { min-height: 30px; padding: 0 10px; font-size: 12px; }
+    .lh-dw-panel-preview { position: relative; min-width: 0; max-width: 100%; }
+    .lh-dw-panel-preview .lh-dw-panel-stage { display: block; }
+    .lh-dw-panel-stage:disabled, .lh-dw-panel-replay:disabled { cursor: default; }
+    .lh-dw-panel-stage:is([data-scene="chat"], [data-scene="long"]) { min-height: 150px; }
+    .lh-dw-panel-stage[data-scene="long"] > div { opacity: 0.2; }
+    .lh-dw-panel-sample {
+      position: absolute;
+      z-index: 1;
+      top: 12px;
+      bottom: 36px;
+      left: 5%;
+      right: 5%;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 6px;
+      min-width: 0;
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 1.45;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: left;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .lh-dw-panel-sample-title { font-weight: 600; }
+    .lh-dw-panel-sample[data-scene="home"] { align-items: center; justify-content: flex-start; padding-top: 8px; font-size: 15px; text-align: center; text-wrap: balance; text-shadow: 0 1px 4px var(--lh-dw-paper); }
+    .lh-dw-panel-sample[data-scene="chat"] { justify-content: space-between; }
+    .lh-dw-panel-sample-bubble { max-width: 86%; padding: 5px 10px; border-radius: 12px 12px 12px 3px; background: var(--lh-dw-paper); }
+    .lh-dw-panel-sample-user { align-self: flex-end; border-radius: 12px 12px 3px; background: color-mix(in srgb, var(--lh-dw-tint) 14%, var(--lh-dw-paper)); }
+    .lh-dw-panel-sample-code { max-width: 100%; white-space: normal; overflow-wrap: anywhere; padding: 3px 8px; border-left: 2px solid var(--lh-dw-tint); background: var(--lh-dw-paper); color: inherit; font: 12px/1.5 ui-monospace, Menlo, monospace; }
+    .lh-dw-panel-comfort { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-block: 9px; border-block: 1px solid var(--dsw-alias-border-l2); }
+    .lh-dw-panel-comfort-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+    .lh-dw-panel-comfort-title { font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-primary); white-space: nowrap; }
+    .lh-dw-panel-comfort-note { min-width: 0; font-size: 12px; line-height: 1.4; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+    .lh-dw-panel-comfort-row { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+    .lh-dw-panel-chip {
+      flex: 1 0 auto;
+      justify-content: center;
+      display: inline-flex;
+      align-items: center;
+      min-height: 32px;
+      max-width: 100%;
+      padding: 0 10px;
+      border: 1px solid var(--dsw-alias-border-l2);
+      border-radius: 999px;
+      background: var(--dsw-alias-bg-base);
+      color: var(--dsw-alias-label-primary);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 100ms ease;
+    }
+    .lh-dw-panel-chip:hover { background: var(--dsw-alias-button-ghost-active-hover); }
+    .lh-dw-panel-chip:active { transform: translateY(0.5px); }
+    .lh-dw-panel-chip:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+    .lh-dw-panel-chip[aria-pressed="true"] {
+      background: var(--lh-dw-selected-bg, var(--dsw-alias-bg-overlay));
+      color: var(--lh-dw-selected-ink, var(--dsw-alias-label-primary));
+      box-shadow: inset 0 0 0 1px var(--lh-dw-selected-ring, var(--dsw-alias-border-l1));
+    }
+    .lh-dw-panel-chip[aria-pressed="true"]:hover {
+      box-shadow: inset 0 0 0 1px var(--lh-dw-selected-ring, var(--dsw-alias-border-l1)), 0 0 0 1px var(--lh-dw-selected-ring, var(--dsw-alias-border-l1));
+    }
+    .lh-dw-panel-comfort-status:empty { display: none; }
+    .lh-dw-panel-comfort-status { min-width: 0; font-size: 12px; line-height: 1.4; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+    .lh-dw-panel-comfort-status-error { color: var(--dsw-alias-state-error-primary); }
+    .lh-dw-panel-version { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; padding-top: 2px; }
+    .lh-dw-panel-version-tag { font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-secondary); white-space: nowrap; }
+    .lh-dw-panel-version-toggle {
+      min-height: 30px;
+      padding: 0 8px;
+      border: 1px solid var(--dsw-alias-border-l2);
+      border-radius: 8px;
+      background: var(--dsw-alias-bg-base);
+      color: var(--dsw-alias-label-primary);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+    }
+    .lh-dw-panel-version-toggle:hover { background: var(--dsw-alias-button-ghost-active-hover); }
+    .lh-dw-panel-version-toggle:active { transform: translateY(0.5px); }
+    .lh-dw-panel-version-toggle:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+    .lh-dw-panel-changelog { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 6px 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-base); }
+    .lh-dw-panel-changelog-text { margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+    .lh-dw-panel-release-link { align-self: flex-start; display: inline-flex; align-items: center; min-height: 30px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; color: var(--dsw-alias-brand-primary); font-size: 12px; font-weight: 600; line-height: 1.2; text-decoration: none; }
+    .lh-dw-panel-release-link:hover { background: var(--dsw-alias-button-ghost-active-hover); text-decoration: underline; }
+    .lh-dw-panel-release-link:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
     .lh-dw-panel-footer { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 2px 12px; min-width: 0; }
     .lh-dw-panel-status { flex: 1 1 160px; min-width: 0; min-height: 18px; font-size: 12px; line-height: 1.4; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
     .lh-dw-panel-status-error { color: var(--dsw-alias-state-error-primary); }
@@ -2667,6 +2936,9 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       .lh-dw-panel-range::-moz-range-track { background: Canvas; box-shadow: 0 0 0 1px CanvasText; }
       .lh-dw-panel-range::-moz-range-progress { background: Highlight; }
       .lh-dw-panel-range::-moz-range-thumb { background: Highlight; border-color: Canvas; box-shadow: 0 0 0 1px CanvasText; }
+      .lh-dw-panel-sample { border-color: CanvasText; background: Canvas !important; color: CanvasText !important; }
+      .lh-dw-panel-chip, .lh-dw-panel-version-toggle, .lh-dw-panel-release-link { border-color: ButtonText; }
+      .lh-dw-panel-chip[aria-pressed="true"] { border: 1px solid Highlight; background: Highlight !important; color: HighlightText !important; box-shadow: none; }
     }
     @container lh-dw-panel (max-width: 379px) {
       .lh-dw-panel-panel { padding: 8px 10px; }
@@ -2675,8 +2947,13 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       .lh-dw-panel-dot-btn { width: 32px; height: 32px; }
       .lh-dw-panel-btn { padding: 0 11px; }
       .lh-dw-panel-segment { padding: 0 10px; }
+      .lh-dw-panel-version { gap: 4px 8px; }
+      .lh-dw-panel-scenes .lh-dw-panel-segment { padding: 0 8px; }
     }
     @container lh-dw-panel (max-width: 300px) {
+      .lh-dw-panel-stage { height: 180px; }
+      .lh-dw-panel-stage:is([data-scene="chat"], [data-scene="long"]) { min-height: 180px; }
+      .lh-dw-panel-sample { font-size: 12px; }
       .lh-dw-panel-meta-name { max-width: 132px; }
       .lh-dw-panel-custom-color { margin-left: 0; }
       .lh-dw-panel-segment { padding: 0 8px; }
@@ -2810,6 +3087,39 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           return active === 'dark' || active === 'light' ? active : null;
         } catch (error) {
           return null;
+        }
+      }
+
+      function normalizeComfort(value) {
+        const source = value && typeof value === 'object' ? value : {};
+        return {
+          focus: source.focus === true,
+          orbVisible: source.orbVisible !== false,
+          dock: source.dock !== false,
+        };
+      }
+
+      function readComfort() {
+        try {
+          if (typeof studio.comfort === 'function') {
+            return normalizeComfort(studio.comfort());
+          }
+        } catch (error) {
+          /* Fall back to the documented defaults. */
+        }
+        return Object.assign({}, COMFORT_DEFAULTS);
+      }
+
+      function callSetComfort(patch) {
+        if (typeof studio.setComfort !== 'function') return null;
+        try {
+          const result = studio.setComfort(patch);
+          return {
+            ok: !!(result && result.ok === true),
+            saved: !!(result && result.saved === true),
+          };
+        } catch (error) {
+          return { ok: false, saved: false };
         }
       }
 
@@ -2976,6 +3286,27 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         );
       }
 
+      // All three entry points share this session, never the persisted options.
+      const listeners = new Set();
+      let session;
+      function snapshot() {
+        return session ??= { drafts: { dark: getOptions('dark'), light: getOptions('light') }, history: [] };
+      }
+      function subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      }
+      function publish(drafts, history) {
+        session = { drafts, history };
+        for (const listener of listeners) listener();
+      }
+      function useSession() {
+        if (React.useSyncExternalStore) return React.useSyncExternalStore(subscribe, snapshot, snapshot);
+        const [, update] = React.useState(snapshot);
+        React.useEffect(() => subscribe(() => update(snapshot())), []);
+        return snapshot();
+      }
+
       function Studio(props) {
         const t = fallbackT(props && props.t);
         const showTitle = !props || props.showTitle !== false;
@@ -2988,8 +3319,12 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
 
         const active = activeMode();
         const [mode, setMode] = React.useState(() => activeMode() || 'dark');
-        const [draft, setDraft] = React.useState(() => getOptions(activeMode() || 'dark'));
+        const { drafts, history } = useSession();
         const [feedback, setFeedback] = React.useState(null);
+        const [comfortLocal, setComfortLocal] = React.useState(null);
+        const [comfortFeedback, setComfortFeedback] = React.useState(null);
+        const [scene, setScene] = React.useState('home');
+        const [changelogOpen, setChangelogOpen] = React.useState(false);
         const [phase, setPhase] = React.useState('idle');
         const [pulse, setPulse] = React.useState(0);
         const [runId, setRunId] = React.useState(0);
@@ -3005,7 +3340,9 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         }
         const cache = cacheRef.current;
         const reduced = useReducedMotion();
-        const canAnimate = draft.amount > 0 && draft.motion !== 'off' && !reduced;
+        const draft = drafts[mode] || drafts.dark;
+        const comfort = comfortLocal || readComfort();
+        const canAnimate = !comfort.focus && draft.amount > 0 && draft.motion !== 'off' && !reduced;
         const zeroAmount = draft.amount === 0;
         const runSignature = `${mode}|${draft.motion}|${zeroAmount ? '0' : '1'}|${reduced ? 'r' : 'n'}`;
         const interactive = canAnimate && phase !== 'pause';
@@ -3050,7 +3387,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             }
             timers.length = 0;
           };
-        }, [runId, runSignature]);
+        }, [runId, runSignature, canAnimate]);
 
         React.useEffect(() => {
           if (!interactive) {
@@ -3088,11 +3425,22 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           '--lh-dw-range-ring': hexToRgba(lookColors.canvas, 0.96),
           '--lh-dw-range-fill': `${draft.amount}%`,
         };
+        const sampleInk =
+          contrastRatio(lookColors.text, lookColors.canvas) >= MIN_CONTRAST
+            ? lookColors.text
+            : inkForColor(lookColors.canvas);
+        const sampleStyle = {
+          '--lh-dw-paper': hexToRgba(lookColors.canvas, 0.86),
+          '--lh-dw-tint': lookColors.accent,
+          color: sampleInk,
+          pointerEvents: 'none',
+        };
         const appliedOptions = active ? getOptions(active) : null;
         const sameAsApplied = active === mode && appliedOptions && sameOptions(appliedOptions, draft);
         const canApply = !invalidDraft && !sameAsApplied;
         const canReset = !sameOptions(draft, defaults);
         const canRestore = active !== null;
+        const canUndo = history.length > 0;
         const accentRecommendations = recommendationList(
           'accent',
           mode,
@@ -3111,12 +3459,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           cache.previews,
           studioRevision
         );
-        const previewName = previewLabel(mode, draft.motion, t);
+        const previewName = previewLabel(mode, comfort.focus ? 'off' : draft.motion, t);
         const currentName = active
-          ? previewLabel(active, appliedOptions ? appliedOptions.motion : 'full', t)
+          ? previewLabel(active, comfort.focus ? 'off' : appliedOptions.motion, t)
           : t('systemDefault');
-        const visibleFeedback = feedback;
-        const hintText = zeroAmount
+        const staleFeedback = (feedback?.key === 'applied' && !sameAsApplied) ||
+          (feedback?.key === 'restored' && active);
+        const visibleFeedback = staleFeedback ? null : feedback;
+        const hintText = comfort.focus ? t('focusHint') : zeroAmount
           ? t('zeroAmountHint')
           : reduced
             ? t('reducedMotionHint')
@@ -3149,21 +3499,28 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           y: interactive ? pointer.y : 0,
         };
 
-        function changeDraft(patch) {
-          const next = Object.assign({}, draft, patch);
-          next.accent = hexOr(next.accent, draft.accent);
-          next.canvas = hexOr(next.canvas, draft.canvas);
-          next.amount = clampAmount(next.amount, draft.amount);
-          next.motion = motionOr(next.motion, draft.motion);
-          setDraft(next);
+        function changeDraft(patch, tag) {
+          const current = snapshot();
+          const before = current.drafts[mode];
+          const next = { ...before, ...patch };
+          next.accent = hexOr(next.accent, before.accent);
+          next.canvas = hexOr(next.canvas, before.canvas);
+          next.amount = clampAmount(next.amount, before.amount);
+          next.motion = motionOr(next.motion, before.motion);
+          if (sameOptions(next, before)) return;
+          const last = current.history.at(-1);
+          const steps = tag && last?.mode === mode && last.tag === tag
+            ? current.history : current.history.concat({ mode, draft: before, tag }).slice(-20);
+          publish({ ...current.drafts, [mode]: next }, steps);
           setFeedback(null);
         }
+
+        function endDrag() { cache.drag = null; }
 
         function chooseMode(nextMode) {
           if (nextMode === mode) return;
           const target = modeOr(nextMode, mode);
           setMode(target);
-          setDraft(getOptions(target));
           setFeedback(null);
         }
 
@@ -3181,12 +3538,48 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
 
         function handleResetStyle() {
           if (!canReset) return;
-          setDraft(getDefaults(mode));
+          changeDraft(getDefaults(mode));
+        }
+
+        function handleUndo() {
+          const current = snapshot();
+          const entry = current.history.at(-1);
+          if (!entry) return;
+          publish({ ...current.drafts, [entry.mode]: entry.draft }, current.history.slice(0, -1));
+          setMode(entry.mode);
           setFeedback(null);
         }
 
+        function toggleComfort(field) {
+          const next = Object.assign({}, comfort, { [field]: !comfort[field] });
+          const patch = { [field]: next[field] };
+          let result = callSetComfort(patch);
+          if (!result) {
+            setComfortLocal(next);
+            result = { ok: true, saved: false };
+          } else if (!result.ok) {
+            setComfortFeedback({ tone: 'error', key: 'comfortFailed' });
+            return;
+          } else {
+            setComfortLocal(null);
+          }
+          const key =
+            field === 'orbVisible'
+              ? next.orbVisible
+                ? 'comfortOrbShown'
+                : 'comfortOrbHidden'
+              : field === 'dock'
+                ? next.dock
+                  ? 'comfortDockOn'
+                  : 'comfortDockOff'
+                : next.focus
+                  ? 'comfortFocusOn'
+                  : 'comfortFocusOff';
+          setComfortFeedback({ tone: 'ok', key, field, value: next[field], saved: result.saved === true });
+        }
+
         function handleApply() {
-          if (!canApply) return;
+          if (!canApply || snapshot().drafts[mode] !== draft) return;
           let result = null;
           try {
             result = studio.apply(mode, pickOptions(draft));
@@ -3194,8 +3587,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             result = null;
           }
           if (result && result.ok) {
-            const applied = pickOptions(draft);
-            setDraft(applied);
+            const current = snapshot();
+            publish(current.drafts, current.history.filter(step => step.mode !== mode));
             setFeedback({
               tone: 'ok',
               key: 'applied',
@@ -3216,6 +3609,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             result = null;
           }
           if (result && result.ok) {
+            publish(snapshot().drafts, []);
             setFeedback({
               tone: 'ok',
               key: 'restored',
@@ -3260,6 +3654,46 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           setPointer((previous) =>
             previous.x === 0 && previous.y === 0 ? previous : { x: 0, y: 0 }
           );
+        }
+
+        function renderSceneSample() {
+          if (scene === 'chat') {
+            return [
+              h(
+                'span',
+                {
+                  key: 'user',
+                  className: 'lh-dw-panel-sample-bubble lh-dw-panel-sample-user',
+                },
+                t('sampleChatUser')
+              ),
+              h(
+                'span',
+                { key: 'reply', className: 'lh-dw-panel-sample-bubble' },
+                t('sampleChatReply')
+              ),
+            ];
+          }
+          if (scene === 'long') {
+            return [
+              h(
+                'span',
+                { key: 'title', className: 'lh-dw-panel-sample-title' },
+                t('sampleLongTitle')
+              ),
+              h(
+                'span',
+                { key: 'body', className: 'lh-dw-panel-sample-line' },
+                t('sampleLongBody')
+              ),
+              h(
+                'code',
+                { key: 'code', className: 'lh-dw-panel-sample-code' },
+                t('sampleCode')
+              ),
+            ];
+          }
+          return h('span', { className: 'lh-dw-panel-sample-title' }, t('sampleHomeTitle'));
         }
 
         function renderColorRow(kind, label, customLabel, recommendations) {
@@ -3315,7 +3749,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
 
         return h(
           'div',
-          { className: 'lh-dw-panel-panel', 'data-motion': draft.motion },
+          { className: 'lh-dw-panel-panel', 'data-motion': comfort.focus ? 'off' : draft.motion },
           showTitle
             ? h(
                 'div',
@@ -3370,27 +3804,64 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             )
           ),
           h(
-            'button',
-            {
-              type: 'button',
-              className: 'lh-dw-panel-stage',
-              'aria-label': `${t('rehearseAria')} · ${previewName}`,
-              'aria-describedby': hintId,
-              onClick: startRehearsal,
-              onKeyDown: handleStageKeyDown,
-              onFocus: () => setFocused(true),
-              onBlur: () => setFocused(false),
-              onPointerMove: handlePointerMove,
-              onMouseMove: handlePointerMove,
-              onPointerLeave: handlePointerLeave,
-              onMouseLeave: handlePointerLeave,
-              style: { background: safePreview.colors.canvas },
-            },
-            Stage ? h(Stage, stageProps) : null,
+            'div',
+            { className: 'lh-dw-panel-scenes' },
             h(
-              'span',
-              { className: 'lh-dw-panel-phase', 'aria-hidden': 'true', style: badgeStyle },
-              t(PHASE_KEYS[phase] || 'phaseIdle')
+              'div',
+              {
+                className: 'lh-dw-panel-segmented',
+                role: 'group',
+                'aria-label': t('sceneLabel'),
+              },
+              SCENES.map((item) =>
+                h(
+                  'button',
+                  {
+                    key: item,
+                    type: 'button',
+                    className: 'lh-dw-panel-segment',
+                    'aria-pressed': scene === item ? 'true' : 'false',
+                    'data-scene': item,
+                    style: scene === item ? selectedSegmentStyle : undefined,
+                    onClick: () => setScene(item),
+                  },
+                  t(item === 'chat' ? 'sceneChat' : item === 'long' ? 'sceneLong' : 'sceneHome')
+                )
+              )
+            )
+          ),
+          h(
+            'div',
+            { className: 'lh-dw-panel-preview' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'lh-dw-panel-stage',
+                'data-scene': scene,
+                disabled: !canAnimate,
+                'aria-label': `${t(canAnimate ? 'rehearseAria' : 'labelPreview')} · ${previewName}`,
+                'aria-describedby': hintId,
+                onClick: startRehearsal,
+                onKeyDown: handleStageKeyDown,
+                onFocus: () => setFocused(true),
+                onBlur: () => setFocused(false),
+                onPointerMove: handlePointerMove,
+                onMouseMove: handlePointerMove,
+                onPointerLeave: handlePointerLeave,
+                onMouseLeave: handlePointerLeave,
+                style: { background: safePreview.colors.canvas },
+              },
+              Stage && !comfort.focus ? h(Stage, stageProps) : null,
+              h('span', {
+                className: 'lh-dw-panel-sample', 'data-scene': scene,
+                'aria-hidden': 'true', style: sampleStyle,
+              }, renderSceneSample()),
+              h(
+                'span',
+                { className: 'lh-dw-panel-phase', 'aria-hidden': 'true', style: badgeStyle },
+                t(comfort.focus ? 'comfortFocus' : PHASE_KEYS[phase] || 'phaseIdle')
+              )
             )
           ),
           h(
@@ -3410,6 +3881,54 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
                 onClick: startRehearsal,
               },
               t('replay')
+            )
+          ),
+          h(
+            'div',
+            {
+              className: 'lh-dw-panel-comfort',
+              role: 'group',
+              'aria-label': t('comfortLabel'),
+            },
+            h(
+              'div',
+              { className: 'lh-dw-panel-comfort-head' },
+              h('span', { className: 'lh-dw-panel-comfort-title' }, t('comfortLabel')),
+              h('span', { className: 'lh-dw-panel-comfort-note' }, t(active ? 'comfortNote' : 'comfortApplyFirst'))
+            ),
+            h(
+              'div',
+              { className: 'lh-dw-panel-comfort-row' },
+              COMFORT_ITEMS.map((item) =>
+                h(
+                  'button',
+                  {
+                    key: item.key,
+                    type: 'button',
+                    className: 'lh-dw-panel-chip',
+                    'data-comfort': item.key,
+                    'aria-pressed': comfort[item.key] ? 'true' : 'false',
+                    style: comfort[item.key] ? selectedSegmentStyle : undefined,
+                    onClick: () => toggleComfort(item.key),
+                  },
+                  `${t(item.labelKey)} · ${comfort[item.key] ? t('comfortOn') : t('comfortOff')}`
+                )
+              )
+            ),
+            h('p', { className: 'lh-dw-panel-subhint', role: 'note' }, t('orbRecovery')),
+            h(
+              'div',
+              {
+                className:
+                  comfortFeedback && comfortFeedback.tone === 'error'
+                    ? 'lh-dw-panel-comfort-status lh-dw-panel-comfort-status-error'
+                    : 'lh-dw-panel-comfort-status',
+                role: 'status',
+                'aria-live': 'polite',
+                'aria-atomic': 'true',
+              },
+              comfortFeedback && (!comfortFeedback.field || comfortFeedback.value === comfort[comfortFeedback.field])
+                ? feedbackText(comfortFeedback, t) : ''
             )
           ),
           h(
@@ -3447,7 +3966,13 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
               'aria-valuetext': `${draft.amount}%`,
               title: t('amountLabel'),
               style: rangeStyle,
-              onChange: (event) => changeDraft({ amount: event.target.value }),
+              onPointerDown: () => { cache.drag = Symbol(); },
+              onPointerUp: endDrag,
+              onPointerCancel: endDrag,
+              onLostPointerCapture: endDrag,
+              onKeyDown: endDrag,
+              onBlur: endDrag,
+              onChange: (event) => changeDraft({ amount: event.target.value }, cache.drag),
             }),
             h(
               'span',
@@ -3485,6 +4010,16 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           h(
             'div',
             { className: 'lh-dw-panel-actions' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'lh-dw-panel-btn lh-dw-panel-btn-secondary',
+                disabled: !canUndo,
+                onClick: handleUndo,
+              },
+              t('undo')
+            ),
             h(
               'button',
               {
@@ -3534,7 +4069,33 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             storageFailed
               ? null
               : h('p', { className: 'lh-dw-panel-note' }, t('storageNote'))
-          )
+          ),
+          h(
+            'div',
+            { className: 'lh-dw-panel-version' },
+            h('span', { className: 'lh-dw-panel-version-tag' }, t('versionLabel')),
+            h('a', {
+              className: 'lh-dw-panel-release-link', href: RELEASES_URL,
+              target: '_blank', rel: 'noreferrer noopener',
+            }, t('viewReleases')),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'lh-dw-panel-version-toggle',
+                'aria-expanded': changelogOpen ? 'true' : 'false',
+                onClick: () => setChangelogOpen((value) => !value),
+              },
+              changelogOpen ? t('changelogHide') : t('changelogShow')
+            )
+          ),
+          changelogOpen
+            ? h(
+                'div',
+                { className: 'lh-dw-panel-changelog' },
+                h('p', { className: 'lh-dw-panel-changelog-text' }, t('changelogBody'))
+              )
+            : null
         );
       }
 
@@ -3546,7 +4107,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const [open, setOpen] = React.useState(false);
         const active = activeMode();
         const currentName = active
-          ? previewLabel(active, getOptions(active).motion, t)
+          ? previewLabel(active, readComfort().focus ? 'off' : getOptions(active).motion, t)
           : t('systemDefault');
         return h(
           'div',
@@ -3631,13 +4192,32 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       return state;
     }
 
+    function selectionExpanded(doc) {
+      try {
+        const selection = doc && typeof doc.getSelection === 'function' ? doc.getSelection() : null;
+        return !!(selection && selection.isCollapsed === false);
+      } catch {
+        return false;
+      }
+    }
+
+    function pointerOnCode(target) {
+      try {
+        return !!(target && typeof target.closest === 'function'
+          && target.closest('pre,code,[data-code-block]'));
+      } catch {
+        return false;
+      }
+    }
+
     const glass = `
     .lh-dw-window{position:absolute;inset:0;z-index:auto;overflow:hidden;pointer-events:none;user-select:none;contain:layout paint;transition:opacity .38s ease}
     .lh-dw-window[data-home=true]{z-index:-1}
     .lh-dw-window[data-home=false]~[data-conversation-scroll]{position:relative}
-    .lh-dw-window[data-long=true]{opacity:.32}
+    .lh-dw-window[data-long=true]{opacity:.2}
     .lh-dw-window[data-long=false] canvas{mask-image:linear-gradient(to bottom,rgba(0,0,0,.25) calc(var(--dw-read,-50px) - 8px),black calc(var(--dw-read,-50px) + 45px)),linear-gradient(to right,transparent var(--dw-edge,0px),black calc(var(--dw-edge,0px) + 85px))}
     .lh-dw-window[data-hidden=true] *{animation-play-state:paused!important}
+    .lh-dw-window[data-paused=true] *{animation-play-state:paused!important}
     .lh-dw-seat{position:absolute;inset:0 0 auto;height:0;pointer-events:none}
     .lh-dw-seat::after{content:"";position:absolute;inset:0 5% auto;height:8px;background:radial-gradient(ellipse 19% 100% at var(--dw-spot,50%) 0%,var(--dw-water),transparent);opacity:0;transition:opacity .22s ease}
     .lh-dw-seat[data-focus=true]::after{opacity:.34}
@@ -3646,11 +4226,12 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     .lh-dw-seat .lh-dw-wake{display:block;position:absolute;inset:0 5% auto;height:8px;overflow:hidden;pointer-events:none}
     .lh-dw-seat .lh-dw-wake::after{content:"";display:block;position:absolute;left:var(--dw-spot,50%);width:46%;height:14px;top:-8px;border-radius:50%;border:1px solid var(--dw-water);opacity:0}
     .lh-dw-seat[data-hidden=true] *{animation-play-state:paused!important}
+    .lh-dw-seat[data-paused=true] *,.lh-dw-seat[data-paused=true]::after,.lh-dw-seat[data-paused=true] .lh-dw-wake::after{animation-play-state:paused!important}
     [data-composer-card]:has(.lh-dw-seat[data-focus=true]){--dsw-elevation-stroke-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 56%,var(--dsw-alias-border-l2))}
     @media(prefers-reduced-motion:no-preference) and (forced-colors:none){
      .lh-dw-seat[data-flow=full] .lh-dw-wake::after{animation:lh-dw-skip .76s ease-out both}
      .lh-dw-seat[data-flow=full][data-phase=running]::after{opacity:.34;animation:lh-dw-wash 3.6s ease-in-out infinite alternate}
-     .lh-dw-seat[data-flow=full][data-phase=typing]::after{opacity:.42}
+     .lh-dw-seat[data-flow=full][data-phase=typing]::after{opacity:.24}
      .lh-dw-seat[data-flow=full][data-phase=settle]::after{animation:lh-dw-land 1.1s ease-out both}
      [data-composer-card]:has(.lh-dw-seat[data-flow=full][data-phase=running]){--dsw-elevation-stroke-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 68%,var(--dsw-alias-border-l1))}
      [data-composer-card]:has(.lh-dw-seat[data-flow=full]) button[aria-busy=false]:not(:disabled):is(:hover,:focus-visible){box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-brand-primary) 19%,transparent),0 3px 12px color-mix(in srgb,var(--dsw-alias-brand-primary) 26%,transparent)}
@@ -3675,11 +4256,95 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         return React.useMemo(() => {
           const mode = studio.active();
           const look = mode && studio.preview(mode,studio.options(mode));
-          return look?.amount ? look : null;
+          let focus = false;
+          try {
+            const state = typeof studio.comfort === 'function' ? studio.comfort() : null;
+            focus = !!(state && state.focus === true);
+          } catch {
+            focus = false;
+          }
+          return {focus, look: look?.amount ? look : null};
         }, [revision]);
       }
       function useMobileProp(props) {
         return typeof props?.useMobile === 'function' ? props.useMobile() : false;
+      }
+      function useQuietPaused(ref, active) {
+        const [paused, setPaused] = React.useState(false);
+        React.useLayoutEffect(() => {
+          if (active !== true) {
+            setPaused(false);
+            return undefined;
+          }
+          const node = ref.current;
+          const doc = node && node.ownerDocument;
+          const win = doc && doc.defaultView;
+          if (!doc || !win) return undefined;
+          const pane = node.closest('[data-conversation-content]');
+          let alive = true;
+          let selected = selectionExpanded(doc);
+          let over = false;
+          let blurred = doc.hasFocus?.() === false;
+          let outside = false;
+          const update = () => {
+            if (!alive) return;
+            const next = blurred || outside || doc.hidden === true || selected || over;
+            setPaused(prev => (prev === next ? prev : next));
+          };
+          const cleanups = [];
+          const bind = (target, type, fn, capture) => {
+            if (!target || typeof target.addEventListener !== 'function') return;
+            target.addEventListener(type, fn, capture ? {capture:true, passive:true} : undefined);
+            cleanups.push(() => {
+              if (typeof target.removeEventListener === 'function') {
+                target.removeEventListener(type, fn, capture);
+              }
+            });
+          };
+          const onSelection = () => {
+            const next = selectionExpanded(doc);
+            if (next === selected) return;
+            selected = next;
+            update();
+          };
+          const hover = target => {
+            const next = target?.closest?.('[data-conversation-content]') === pane && pointerOnCode(target);
+            if (next === over) return;
+            over = next;
+            update();
+          };
+          const onBlur = () => {
+            if (blurred) return;
+            blurred = true;
+            update();
+          };
+          const onFocus = () => {
+            if (!blurred) return;
+            blurred = false;
+            update();
+          };
+          const onVisibility = () => update();
+          bind(doc, 'selectionchange', onSelection, false);
+          bind(pane, 'pointerover', e => hover(e.target), true);
+          bind(pane, 'pointerout', e => hover(e.relatedTarget), true);
+          bind(doc.documentElement, 'pointerleave', () => { outside = true; over = false; update(); }, false);
+          bind(doc.documentElement, 'pointerenter', () => { outside = false; update(); }, false);
+          bind(win, 'blur', onBlur, false);
+          bind(win, 'focus', onFocus, false);
+          bind(doc, 'visibilitychange', onVisibility, false);
+          update();
+          return () => {
+            alive = false;
+            for (const cleanup of cleanups) {
+              try {
+                cleanup();
+              } catch {
+                // Best-effort listener cleanup.
+              }
+            }
+          };
+        }, [active]);
+        return paused;
       }
 
       function Life({ hero, look, state }) {
@@ -3697,11 +4362,11 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           setEnabled(true);
           const scroll = body.querySelector('[data-conversation-scroll]');
           if (!scroll) return;
-          let raf = 0, flow;
-          const schedule = () => { if (!raf) raf = win.requestAnimationFrame(measure); };
+          let raf = null, flow;
+          const schedule = () => { if (raf === null) raf = win.requestAnimationFrame(measure); };
           const observer = new win.ResizeObserver(schedule);
           function measure() {
-            raf = 0;
+            raf = null;
             const next = scroll.querySelector('[data-chat-flow]');
             if (flow !== next) {
               if (flow) observer.unobserve(flow);
@@ -3726,12 +4391,15 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           changes.observe(scroll, {childList:true, subtree:true});
           measure();
           return () => {
-            if (raf) win.cancelAnimationFrame(raf);
+            if (raf !== null) win.cancelAnimationFrame(raf);
             observer.disconnect();
             changes.disconnect();
           };
         }, [hero, state.session]);
 
+        const paused = useQuietPaused(root, enabled === true);
+        const stageLook = state.phase === 'typing' && look.motion === 'full'
+          ? {...look, motion:'calm'} : look;
         React.useEffect(() => {
           if (enabled !== true) return undefined;
           const node = root.current;
@@ -3784,14 +4452,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           };
         }, [enabled, state.session]);
         return h('div', {ref:root, className:'lh-dw-window','data-home':String(!!hero),
-          'data-ink':look.mode, 'data-phase':state.phase,'aria-hidden':true},
+          'data-ink':look.mode, 'data-phase':state.phase,'data-paused':String(paused),'aria-hidden':true},
           enabled && h('style', null, glass),
-          enabled && h(Stage, {look, phase:state.phase, pulse:state.pulse, session:state.session, apiRef}));
+          enabled && h(Stage, {look:stageLook, phase:state.phase, hold:paused, pulse:state.pulse, session:state.session, apiRef}));
       }
 
       function Frame(props) {
         const { hero, children } = props;
-        const look = useLook();
+        const {look, focus} = useLook();
         const mobile = useMobileProp(props);
         const [state,setState] = React.useState(atRest);
         const active = React.useRef(null);
@@ -3813,7 +4481,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         },[]);
         // The sibling stays at index 1 and the provider never changes type. Even
         // turning the theme off or entering mobile cannot replace host content.
-        return h(Conversation.Provider,{value:emit},look && !mobile ? h(Life,{hero:!!hero,look,state}) : null,children);
+        return h(Conversation.Provider,{value:emit},look && !mobile && !focus ? h(Life,{hero:!!hero,look,state}) : null,children);
       }
 
       function Sensor({look,sessionId,useSessionStatus}) {
@@ -3821,10 +4489,10 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const status = useSessionStatus(rows => statusOf(rows.get(sessionId)));
         const [state,signal] = React.useReducer(evolve,atRest);
         const [tap,splash] = React.useState(0);
-        const [hidden,setHidden] = React.useState(false);
         const rail = React.useRef(null);
         const token = React.useRef(null);
         if (!token.current) token.current = {};
+        const paused = useQuietPaused(rail, true);
         React.useLayoutEffect(() => {
           publish?.({type:'connect',token:token.current,session:sessionId});
           return () => publish?.({type:'disconnect',token:token.current,session:sessionId});
@@ -3840,15 +4508,6 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           const id = setTimeout(() => signal({type:'elapsed',phase,pulse}),wait);
           return () => clearTimeout(id);
         },[state.phase,state.pulse]);
-        React.useLayoutEffect(() => {
-          const node = rail.current;
-          if (!node) return;
-          const doc = node.ownerDocument;
-          const sync = () => setHidden(doc.hidden);
-          doc.addEventListener('visibilitychange',sync);
-          sync();
-          return () => doc.removeEventListener('visibilitychange',sync);
-        },[]);
         React.useLayoutEffect(() => {
           const node = rail.current;
           const card = node?.closest('[data-composer-card]');
@@ -3876,15 +4535,15 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           return () => { for (const [event,fn] of Object.entries(bindings)) card.removeEventListener(event,fn,true); };
         },[look.motion]);
         return h('span',{ref:rail,className:'lh-dw-seat','aria-hidden':true,'data-flow':look.motion,'data-phase':state.phase,
-          'data-focus':String(state.focused),'data-hidden':String(hidden),style:{'--dw-water':look.colors.accent}},
+          'data-focus':String(state.focused),'data-hidden':String(paused),'data-paused':String(paused),style:{'--dw-water':look.colors.accent}},
           tap > 0 && state.phase !== 'pause' && h('span',{key:tap,className:'lh-dw-wake'}),
-          h(Waterline,{look,phase:state.phase,pulse:state.pulse,focused:state.focused}));
+          h(Waterline,{look,phase:paused ? 'pause' : state.phase,pulse:state.pulse,focused:state.focused}));
       }
 
       function Tide(props) {
-        const look = useLook();
+        const {look, focus} = useLook();
         const mobile = useMobileProp(props);
-        if (mobile) return null;
+        if (mobile || focus) return null;
         return look ? h(Sensor,{key:props.sessionId,sessionId:props.sessionId,useSessionStatus:props.useSessionStatus,look}) : null;
       }
       return {Frame,Tide};
@@ -4020,7 +4679,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
   })();
   const pod = (() => {
     // A shallow, sunlit current. World coordinates are those of the 256px glass.
-    function drawPod(g, seconds, layer = -1) {
+    function drawPod(g, seconds, layer = -1, orbSize = 56) {
       const {sin, cos, PI} = Math;
       const tau = 2 * PI;
       const t = tau * ((seconds % 8) / 8);
@@ -4135,9 +4794,12 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       const b=t-.92+.18*sin(2*t+.6);
       const c=t-1.64+.22*sin(2*t-1.5);
       const lift=6*cos(a+.72)-1.9*sin(3*t);
-      whale(1, 135+25*sin(b)+7*cos(t), 60+.77*lift+1.4*cos(b+.63)-1.6*sin(4*t), .585+.03*cos(b), -11-9*sin(b)-3*cos(4*t), 4*t+.82+.31*sin(b*2), b, .86+.09*cos(b));
-      whale(2, 119+26*sin(c), 193+.77*lift+1.5*cos(c+.6)-1.7*sin(3*t-.8)-2.2*cos(t-.8), .635+.04*cos(c), -14-9*sin(c+.3)-3*sin(3*t), 3*t+3.4+.29*cos(c), c, .92+.065*cos(c));
-      whale(0, 136+20*sin(a), 124+lift, .94+.05*cos(a), -12-8*sin(a+.6)-2.5*cos(3*t), 3*t+1.62+.28*sin(2*a), a, 1);
+      // Keep the two small companions present but quieter so the main whale reads
+      // clearly when the orb is shown at 44-48px.
+      const small = orbSize <= 48;
+      whale(1, 135+25*sin(b)+7*cos(t), 60+.77*lift+1.4*cos(b+.63)-1.6*sin(4*t), small ? .555+.025*cos(b) : .585+.03*cos(b), -11-9*sin(b)-3*cos(4*t), 4*t+.82+.31*sin(b*2), b, small ? .52+.06*cos(b) : .86+.09*cos(b));
+      whale(2, 119+26*sin(c), 193+.77*lift+1.5*cos(c+.6)-1.7*sin(3*t-.8)-2.2*cos(t-.8), small ? .60+.03*cos(c) : .635+.04*cos(c), -14-9*sin(c+.3)-3*sin(3*t), 3*t+3.4+.29*cos(c), c, small ? .58+.05*cos(c) : .92+.065*cos(c));
+      whale(0, 136+20*sin(a), 124+lift, (small ? .98 : .94)+.05*cos(a), -12-8*sin(a+.6)-2.5*cos(3*t), 3*t+1.62+.28*sin(2*a), a, 1);
     }
     return { drawPod };
   })();
@@ -4220,11 +4882,37 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     const ORB_FRAME_MS = 1000 / ORB_FPS;
     const ORB_CALM_RATE = 0.5;
     const ORB_CLIP_RADIUS = 115;
+    const ORB_DOCK_IDLE_MS = 4000;
+    const ORB_TUCK_PERCENT = 50;
 
-    function orbMotion(studio) {
+    function orbComfort(studio) {
+      let value = null;
       try {
-        const mode = studio && typeof studio.active === 'function' ? studio.active() : null;
-        if (!mode) return 'full';
+        value = studio && typeof studio.comfort === 'function' ? studio.comfort() : null;
+      } catch {
+        value = null;
+      }
+      return {
+        focus: !!(value && value.focus === true),
+        orbVisible: !(value && value.orbVisible === false),
+        dock: !!(value && value.dock === true),
+      };
+    }
+
+    function snapOrb(prefs, view) {
+      const box = orbBox(view, prefs);
+      return orbPrefs({ ...prefs, x: box.left + box.size / 2 <= view.width / 2 ? 0 : 1 });
+    }
+
+    function orbDockEdge(prefs) {
+      const x = Number(prefs && prefs.x);
+      if (Number.isFinite(x) && x <= 0) return 'left';
+      if (Number.isFinite(x) && x >= 1) return 'right';
+      return null;
+    }
+
+    function motionFor(studio, mode) {
+      try {
         const options = studio && typeof studio.options === 'function' ? studio.options(mode) : null;
         const motion = options && typeof options.motion === 'string' ? options.motion : 'full';
         if (motion === 'off' || motion === 'calm') return motion;
@@ -4234,14 +4922,28 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       return 'full';
     }
 
+    function orbMotion(studio) {
+      try {
+        const mode = studio && typeof studio.active === 'function' ? studio.active() : null;
+        if (!mode) return 'off';
+        const { focus, orbVisible } = orbComfort(studio);
+        if (focus || !orbVisible) return 'off';
+        return motionFor(studio, mode);
+      } catch {
+        return 'off';
+      }
+    }
+
     function orbPlayback(studio, flags = {}) {
-      if (flags.failed || flags.hidden || flags.reduced) return { animate: false, rate: 0 };
+      if (flags.failed || flags.hidden || flags.reduced || flags.paused) {
+        return { animate: false, rate: 0 };
+      }
       const motion = orbMotion(studio);
       if (motion === 'off') return { animate: false, rate: 0 };
       return { animate: true, rate: motion === 'calm' ? ORB_CALM_RATE : 1 };
     }
 
-    function drawOrbFrame(g, drawPod, seconds, width = ORB_CANVAS_PX, height = ORB_CANVAS_PX) {
+    function drawOrbFrame(g, drawPod, seconds, width = ORB_CANVAS_PX, height = ORB_CANVAS_PX, orbSize = DEFAULT.size) {
       if (!g || typeof g.clearRect !== 'function' || typeof drawPod !== 'function') {
         throw new Error('orb canvas unavailable');
       }
@@ -4252,7 +4954,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         g.beginPath();
         g.arc(128, 128, ORB_CLIP_RADIUS, 0, Math.PI * 2);
         g.clip();
-        drawPod(g, seconds);
+        drawPod(g, seconds, -1, orbSize);
       } finally {
         g.restore();
       }
@@ -4260,9 +4962,10 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
 
     // Read the applied theme on setup and on visibility/motion changes, not every frame.
     // React tears this effect down and re-enters with the same clock on a studio revision.
-    function startOrbLoop({ canvas, drawPod, studio, doc, win, onPhase, onFail,
+    function startOrbLoop({ canvas, drawPod, studio, doc, win, onPhase, onFail, orbSize,
       clock = { elapsed: 0, failed: false } }) {
       const media = win.matchMedia?.('(prefers-reduced-motion: reduce)');
+      let blurred = doc.hasFocus?.() === false;
       let disposed = false, context, raf = null, phase, lastTime, deadline, rate;
 
       function report(next) {
@@ -4285,10 +4988,11 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
 
       function paint() {
         context ??= canvas.getContext('2d');
-        drawOrbFrame(context, drawPod, clock.elapsed, canvas.width, canvas.height);
+        drawOrbFrame(context, drawPod, clock.elapsed, canvas.width, canvas.height, orbSize);
       }
 
       function frame(now) {
+        if (raf === null) return;
         raf = null;
         if (disposed || clock.failed) return;
         try {
@@ -4306,7 +5010,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
       function update() {
         if (disposed) return;
         const play = orbPlayback(studio, {
-          hidden: doc.hidden, reduced: media?.matches, failed: clock.failed,
+          hidden: doc.hidden, reduced: media?.matches, failed: clock.failed, paused: blurred,
         });
         if (!play.animate) {
           cancel();
@@ -4324,6 +5028,10 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         } catch { fail(); }
       }
 
+      function blur() { blurred = true; update(); }
+      function focus() { blurred = false; update(); }
+      win.addEventListener?.('blur', blur);
+      win.addEventListener?.('focus', focus);
       doc.addEventListener('visibilitychange', update);
       if (media?.addEventListener) media.addEventListener('change', update);
       else media?.addListener?.(update);
@@ -4333,6 +5041,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           if (disposed) return;
           disposed = true;
           cancel();
+          win.removeEventListener?.('blur', blur);
+          win.removeEventListener?.('focus', focus);
           doc.removeEventListener('visibilitychange', update);
           if (media?.removeEventListener) media.removeEventListener('change', update);
           else media?.removeListener?.(update);
@@ -4343,6 +5053,9 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     const CSS = `
     .lh-dw-orb,.lh-dw-pop{position:fixed;box-sizing:border-box;pointer-events:auto;-webkit-app-region:no-drag;font:inherit;color:var(--dsw-alias-label-primary)}
     .lh-dw-orb{z-index:30;display:grid;place-items:center;border:none;background:none;border-radius:50%;margin:0;padding:0;overflow:visible;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;-webkit-tap-highlight-color:transparent}
+    .lh-dw-orb[data-wake-edge]::before{content:"";position:absolute;top:0;height:100%;width:var(--orb-wake-margin);pointer-events:auto}
+    .lh-dw-orb[data-wake-edge="left"]::before{right:100%}
+    .lh-dw-orb[data-wake-edge="right"]::before{left:100%}
     .lh-dw-orb-art{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none;filter:drop-shadow(0 2px 3px var(--dsw-alias-bg-mask-2))}
     .lh-dw-orb-art img,.lh-dw-orb-art canvas{display:block;width:100%;height:100%;min-width:0;min-height:0;pointer-events:none}
     .lh-dw-orb-art img{object-fit:contain}
@@ -4374,6 +5087,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
     .lh-dw-pop-foot button{color:var(--dsw-alias-brand-primary);font-size:13px;flex:none}
     .lh-dw-pop .lh-dw-pop-error{color:var(--dsw-alias-state-error-primary);margin:8px 16px}
     @media (prefers-reduced-motion:no-preference){
+     .lh-dw-orb{transition:transform 160ms ease-out}
      .lh-dw-orb-art{transition:transform 140ms ease-out}
      .lh-dw-orb:hover .lh-dw-orb-art{transform:scale(1.045)}
      .lh-dw-orb:active .lh-dw-orb-art{transform:scale(.96)}
@@ -4390,7 +5104,22 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round',
         strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d }));
 
-      return function Orb({ t = key => fallback[key] }) {
+      // Gate the whole widget behind the theme state so an inactive theme or a
+      // hidden orb leaves no DOM, hit area, timers, listeners, or animation frames.
+      function Orb(props) {
+        const studioRevision = React.useSyncExternalStore(studio.subscribe, studio.revision);
+        let active = false;
+        try {
+          active = !!(studio && typeof studio.active === 'function' && studio.active());
+        } catch {
+          active = false;
+        }
+        const comfort = orbComfort(studio);
+        if (!active || !comfort.orbVisible) return null;
+        return h(OrbBody, { ...props, comfort, studioRevision });
+      }
+
+      function OrbBody({ t = key => fallback[key], comfort, studioRevision }) {
         const [prefs, setPrefs] = React.useState(() => loadOrb(storage));
         const [view, setView] = React.useState(viewport);
         const [open, setOpen] = React.useState(false);
@@ -4398,8 +5127,12 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const [unsaved, setUnsaved] = React.useState(false);
         const [tipDismissed, setTipDismissed] = React.useState(false);
         const [announcement, setAnnouncement] = React.useState('');
+        const [feedback, setFeedback] = React.useState('');
         const [phase, setPhase] = React.useState('static');
-        const studioRevision = React.useSyncExternalStore(studio.subscribe, studio.revision);
+        const [collapsed, setCollapsed] = React.useState(false);
+        const [hovered, setHovered] = React.useState(false);
+        const [keyboardFocus, setKeyboardFocus] = React.useState(false);
+        const [dragging, setDragging] = React.useState(false);
         const trigger = React.useRef(null);
         const panel = React.useRef(null);
         const gesture = React.useRef(null);
@@ -4408,11 +5141,40 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const clockRef = React.useRef({ elapsed: 0, failed: false });
         const box = orbBox(view, prefs);
         const id = React.useId();
+        const focus = comfort.focus;
+        const dock = comfort.dock;
+        const edge = dock ? orbDockEdge(prefs) : null;
+        const docked = !!edge;
+        const tucked = collapsed && docked;
+        const margin = edge === 'left' ? box.left : view.width - box.left - box.size;
+        const shift = margin + Math.max(0, Math.min(box.size * ORB_TUCK_PERCENT / 100, box.size - 24));
+        // Press starts drag tracking immediately; keep the button itself as the hit target.
+        const bridge = docked && hovered === edge && !tucked;
+        const still = focus || tucked;
 
         function commit(next) {
           setPrefs(next);
           setUnsaved(!saveOrb(storage, next));
         }
+
+        function wake() {
+          setCollapsed(false);
+        }
+
+        function toggleFocus() {
+          let result;
+          try { result = studio.setComfort({ focus: !focus }); } catch { /* report below */ }
+          const text = !result?.ok ? t('comfortFailed') : t(focus ? 'comfortFocusOff' : 'comfortFocusOn')
+            + (result.saved === false ? ` · ${t('orbUnsaved')}` : '');
+          setAnnouncement(text);
+          setFeedback(text);
+        }
+
+        React.useEffect(() => {
+          if (!feedback) return;
+          const timer = setTimeout(() => setFeedback(''), 2400);
+          return () => clearTimeout(timer);
+        }, [feedback]);
 
         function close(restoreFocus) {
           setOpen(false);
@@ -4434,17 +5196,31 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         }, []);
 
         React.useEffect(() => {
+          if (collapsed && !docked) setCollapsed(false);
+        }, [collapsed, docked]);
+
+        React.useEffect(() => {
+          if (!docked || open || dragging || hovered || keyboardFocus || tucked) return undefined;
+          const timer = setTimeout(() => setCollapsed(true), ORB_DOCK_IDLE_MS);
+          return () => clearTimeout(timer);
+        }, [docked, open, dragging, hovered, keyboardFocus, tucked, prefs, view]);
+
+        React.useEffect(() => {
           const canvas = canvasRef.current;
           if (!canvas) return undefined;
+          if (still) {
+            setPhase('static');
+            return undefined;
+          }
           const doc = canvas.ownerDocument;
           const win = doc.defaultView;
-          if (!win) return;
+          if (!win) return undefined;
           const runner = startOrbLoop({
-            canvas, drawPod, studio, doc, win, clock: clockRef.current,
+            canvas, drawPod, studio, doc, win, clock: clockRef.current, orbSize: box.size,
             onPhase: setPhase,
           });
           return () => runner.dispose();
-        }, [studioRevision]);
+        }, [studioRevision, still, box.size]);
 
         React.useLayoutEffect(() => {
           if (!open) return;
@@ -4472,6 +5248,8 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
 
         function begin(e) {
           if (e.button !== 0 || !e.isPrimary || gesture.current) return;
+          wake();
+          setDragging(true);
           const node = e.currentTarget;
           const pid = e.pointerId;
           const track = orbGesture(e, prefs, box);
@@ -4488,6 +5266,7 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
           }
           function cancel() {
             dispose();
+            setDragging(false);
             ignoreClick.current = true;
             setPrefs(prefs);
           }
@@ -4503,10 +5282,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             const next = track(event);
             if (!next) return;
             dispose();
+            setDragging(false);
             if (next.moved) {
               ignoreClick.current = true;
               if (open) close(false);
-              commit(next.prefs);
+              const dockPref = orbComfort(studio).dock;
+              commit(dockPref ? snapOrb(next.prefs, view) : next.prefs);
+              // Keep focus on the orb after a drag so keyboard users are not dropped.
+              try { trigger.current?.focus?.({ preventScroll: true }); } catch { /* ignore */ }
             }
           }
           gesture.current = { dispose, cancel };
@@ -4524,12 +5307,21 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             setTipDismissed(true);
             return;
           }
+          if (e.key === 'Enter' && e.shiftKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.repeat) return;
+            wake();
+            toggleFocus();
+            return;
+          }
           const step = e.shiftKey ? 32 : 8;
           const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0],
             ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
           if (!delta) return;
           e.preventDefault();
           e.stopPropagation();
+          wake();
           const next = offsetOrb(prefs, box, ...delta);
           commit(next);
           setAnnouncement(`${t('orbX')} ${Math.round(next.x * 100)}%, ${t('orbY')} ${Math.round(next.y * 100)}%`);
@@ -4546,15 +5338,49 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
         const action = { type: 'button', className: 'lh-dw-pop-action' };
         return h(React.Fragment, null, h('style', null, CSS),
           h('button', { type: 'button', className: 'lh-dw-orb', ref: trigger,
-            style: { left: box.left, top: box.top, width: box.size, height: box.size },
+            style: { left: box.left, top: box.top, width: box.size, height: box.size,
+              '--orb-wake-margin': bridge ? `${margin}px` : undefined,
+              borderRadius: bridge ? (edge === 'left' ? '0 50% 50% 0' : '50% 0 0 50%') : undefined,
+              transform: tucked ? `translateX(${edge === 'left' ? -shift : shift}px)` : undefined },
+            'data-docked': edge || undefined,
+            'data-wake-edge': bridge ? edge : undefined,
+            'data-collapsed': tucked ? 'true' : undefined,
+            'data-focus': focus ? 'true' : undefined,
             'aria-label': t('orbHint'), 'aria-expanded': open,
             'aria-haspopup': 'dialog', 'aria-controls': open ? id : undefined,
-            onPointerEnter: () => setTipDismissed(false), onBlur: () => setTipDismissed(false),
+            onPointerEnter: event => {
+              setTipDismissed(false);
+              wake();
+              if (event?.pointerType !== 'touch') setHovered(tucked ? edge : true);
+            },
+            onPointerLeave: () => setHovered(false),
+            onTouchStart: wake,
+            onFocus: () => {
+              wake();
+              let visible = false;
+              try { visible = !!trigger.current?.matches?.(':focus-visible'); } catch { visible = false; }
+              setKeyboardFocus(visible);
+            },
+            onBlur: () => {
+              setKeyboardFocus(false);
+              setTipDismissed(false);
+            },
             onPointerDown: begin, onKeyDown: keyMove,
             onClick: event => {
               event.stopPropagation();
               if (ignoreClick.current && event.detail !== 0) return;
-              if (open) close(true); else setOpen(true);
+              if (event.shiftKey) {
+                event.preventDefault?.();
+                if (event.detail !== 0) {
+                  wake();
+                  toggleFocus();
+                }
+                return;
+              }
+              if (open) close(true); else {
+                wake();
+                setOpen(true);
+              }
             },
           }, h('span', { className: 'lh-dw-orb-art', 'aria-hidden': true,
             style: { opacity: prefs.opacity / 100 } },
@@ -4565,7 +5391,9 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
             h('canvas', { ref: canvasRef, className: 'lh-dw-orb-canvas',
               width: ORB_CANVAS_PX, height: ORB_CANVAS_PX, 'aria-hidden': true,
               style: { display: phase === 'ready' ? 'block' : 'none' } })),
-          !open && !tipDismissed && h('span', { className: 'lh-dw-orb-tip', 'aria-hidden': true,
+          feedback ? h('span', { className: 'lh-dw-orb-tip', 'aria-hidden': true,
+            style: { visibility: 'visible', [prefs.x < .5 ? 'left' : 'right']: 'calc(100% + 8px)' } }, feedback)
+          : !open && !tipDismissed && h('span', { className: 'lh-dw-orb-tip', 'aria-hidden': true,
             style: { [prefs.x < .5 ? 'left' : 'right']: 'calc(100% + 8px)' } },
             h('span', null, t('orbKeys')), h('span', null, t('orbHover')))),
           h('span', { className: 'lh-dw-orb-position', role: 'status', 'aria-atomic': true }, announcement),
@@ -4585,9 +5413,11 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
                 h('button', { ...action, onClick: () => commit({ ...prefs, x: DEFAULT.x, y: DEFAULT.y }) }, t('orbReset')))),
             unsaved && h('p', { role: 'status', className: 'lh-dw-pop-error' }, t('orbUnsaved')),
             h(Bundle, { compact: true, t })));
-      };
+      }
+
+      return Orb;
     }
-    return { orbPrefs, loadOrb, saveOrb, orbBox, offsetOrb, orbPanelBox, orbGesture, ORB_CANVAS_PX, ORB_FPS, ORB_FRAME_MS, ORB_CALM_RATE, ORB_CLIP_RADIUS, orbMotion, orbPlayback, drawOrbFrame, startOrbLoop, makeOrb };
+    return { orbPrefs, loadOrb, saveOrb, orbBox, offsetOrb, orbPanelBox, orbGesture, ORB_CANVAS_PX, ORB_FPS, ORB_FRAME_MS, ORB_CALM_RATE, ORB_CLIP_RADIUS, ORB_DOCK_IDLE_MS, ORB_TUCK_PERCENT, orbComfort, snapOrb, orbDockEdge, orbMotion, orbPlayback, drawOrbFrame, startOrbLoop, makeOrb };
   })();
   return { ...core, ...stage, ...panel, ...live, ...waterline, ...pod, ...orb };
 })();
@@ -4651,14 +5481,14 @@ const { createWhale, makeStage, messages, makePanel, makeLive, makeWaterline, dr
               ctx.slots.register(
                 {
                   name: 'conversation.input.overlay',
-                  id: 'lihao-deep-whale-tide-1.4.0-gentle-r2',
+                  id: 'lihao-deep-whale-tide-1.5.0-quiet-r1',
                 },
                 Tide,
               ),
             );
             ctx.slots.inject('shell.overlay', () =>
               ctx.slots.register(
-                { name: 'shell.overlay', id: 'lihao-deep-whale-orb-1.4.0-pod-r1', locale: ns },
+                { name: 'shell.overlay', id: 'lihao-deep-whale-orb-1.5.0-quiet-r1', locale: ns },
                 Orb,
               ),
             );

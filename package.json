@@ -1,7 +1,7 @@
 {
   "name": "@lihao/dsh-deep-whale",
-  "version": "1.4.0",
-  "description": "Three little whales swim inside a sky-blue orb. Drag it to move it, or click to adjust this light and dark desktop theme. A giant whale glides behind chats, speeds up on send and fades behind long messages. Tap open water for ripples. Choose gentle or still motion, or restore the original look. Settings stay on this device. The plugin never reads chat text or makes network requests.",
+  "version": "1.5.0",
+  "description": "Deep Whale · Quiet Sea (静海) is a desktop theme with separate light and dark drafts, built-in previews and undo. Apply the theme to show the orb. Shift-click it to toggle Focus, which keeps only the colors and a still orb.",
   "keywords": [
     "dsh",
     "dsh-plugin",
